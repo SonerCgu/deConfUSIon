@@ -1,4 +1,4 @@
-# deConfUSIon for MATLAB
+# deConfUSIon · MATLAB
 
 **A MATLAB graphical toolbox for functional ultrasound imaging analysis.**
 

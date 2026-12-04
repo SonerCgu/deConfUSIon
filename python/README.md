@@ -1,4 +1,4 @@
-# deConfUSIon for Python
+# deConfUSIon · Python
 
 A native Python desktop toolbox for reconstructed functional ultrasound recordings. See the [MATLAB toolbox](../matlab/README.md) for the corresponding MATLAB workflows.
 

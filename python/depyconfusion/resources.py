@@ -9,7 +9,7 @@ def resource(relative):
         return checkout
     installed=Path(sys.prefix)/"share"/"depyconfusion"/relative
     if not installed.is_file():
-        raise FileNotFoundError(f"Missing deConfUSIon for Python resource: {relative}")
+        raise FileNotFoundError(f"Missing deConfUSIon · Python resource: {relative}")
     return installed
 
 

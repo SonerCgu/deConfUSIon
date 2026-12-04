@@ -4,8 +4,8 @@ Functional ultrasound (fUSI) analysis tools for single-slice 2D, step-motor 2D a
 
 | Toolbox | Start | Documentation |
 | --- | --- | --- |
-| **deConfUSIon for MATLAB** | In MATLAB, open the repository root and run the commands below. | [MATLAB setup and manuals](matlab/README.md) |
-| **deConfUSIon for Python** | On Windows, double-click **Start deConfUSIon for Python.cmd** in the Python folder. | [Python setup](python/README.md) · [One-page guide](python/docs/Quick-start.pdf) |
+| **deConfUSIon · MATLAB** | In MATLAB, open the repository root and run the commands below. | [MATLAB setup and manuals](matlab/README.md) |
+| **deConfUSIon · Python** | On Windows, double-click **Start deConfUSIon for Python.cmd** in the Python folder. | [Python setup](python/README.md) · [One-page guide](python/docs/Quick-start.pdf) |
 
 ~~~matlab
 addpath(fullfile(pwd, 'matlab'), '-begin')

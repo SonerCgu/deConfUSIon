@@ -1,4 +1,4 @@
-"""deConfUSIon for Python, a native fUSI analysis toolbox."""
+"""deConfUSIon · Python, a native fUSI analysis toolbox."""
 from .model import Scan,demo
 from .io import load,save,export
 from .processing import psc

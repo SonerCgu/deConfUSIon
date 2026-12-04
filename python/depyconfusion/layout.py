@@ -3,7 +3,7 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
-BRAND="deConfUSIon for Python"
+BRAND="deConfUSIon · Python"
 
 
 def sidebar(parent,bg,width=266,*,column=0,fraction=.20,panel=False,fixed_footer=False):
