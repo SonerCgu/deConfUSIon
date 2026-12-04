@@ -37,6 +37,10 @@ end
 if ~isfield(opts,'basisMethod'),      opts.basisMethod = 'auto'; end
 if ~isfield(opts,'onProgress'),       opts.onProgress = []; end
 if ~isfield(opts,'showProgress'),     opts.showProgress = ~opts.autoApply; end
+if ~isfield(opts,'computeOnly'),      opts.computeOnly = false; end
+if ~isfield(opts,'captureComponents'),opts.captureComponents = false; end
+% Existing capture calls return PC1 and PC2. Increase the count for additional maps.
+if ~isfield(opts,'captureComponentCount'), opts.captureComponentCount = 2; end
 applyProgress=[];
 
 isStruct = isstruct(dataIn);
@@ -66,14 +70,14 @@ end
 % DECONF_OPTA_V1 : headless path - drop fixed components over all slices
 autoSel = round(double(opts.autoSelect(:)'));
 autoSel = autoSel(isfinite(autoSel) & autoSel >= 1);
-if ~isempty(opts.autoApply) && any(logical(opts.autoApply))
-    assert(~isempty(autoSel),'deConfUSIon:PCAComponents', ...
+if opts.computeOnly || (~isempty(opts.autoApply) && any(logical(opts.autoApply)))
+    assert(opts.computeOnly||~isempty(autoSel),'deConfUSIon:PCAComponents', ...
         'Automatic PCA needs component numbers; the manual selector will not be opened.');
     st = computePCA(struct('mode','all','zIndex',1,'nSlices',Z0,'sliceSpecific',false));
     assert(all(autoSel<=st.K),'deConfUSIon:PCAComponents', ...
         'Requested PCA components are unavailable: the data supports only %d components.',st.K);
-    selected = autoSel;
-    applyFlag = ~isempty(selected);
+    selected = autoSel;if opts.computeOnly,selected=[];end
+    applyFlag = opts.computeOnly||~isempty(selected);
     if ~isempty(opts.logFcn) && isa(opts.logFcn,'function_handle')
         try, opts.logFcn(sprintf('PCA auto-removal: PC%s over all slices.',sprintf(' %d',selected))); catch, end
     end
@@ -90,6 +94,15 @@ stats.applied = false;
 stats.method = 'PCA (cancelled)';
 stats.qcGridFiles = {};
 stats.sliceScope = st.scopeInfo;
+
+if opts.captureComponents
+    validateattributes(opts.captureComponentCount,{'numeric'},{'scalar','real','finite','integer','positive'});
+    count=min(opts.captureComponentCount,st.K);
+    stats.componentTimecourses=bsxfun(@times,double(st.U(:,1:count)),double(st.sing(1:count))');
+    stats.componentMaps=reshape(single(st.W(:,1:count)),[st.Y st.X st.Z count]);
+    stats.componentSingularValues=double(st.sing(1:count));
+    stats.componentSignConvention='SVD sign is arbitrary; maps and time courses share the returned sign.';
+end
 
 if ~applyFlag
     if ~isempty(opts.onCancel) && isa(opts.onCancel,'function_handle'), try, opts.onCancel(); catch, end, end
@@ -121,6 +134,7 @@ applyProgressGuard=onCleanup(@()deConfUSIon_ui('progressclose',applyProgress)); 
 reportApplyProgress(0,'Preparing PCA component removal...');
 if isempty(selected)
     newData.I = I;
+    stats.applied=false;stats.method='PCA decomposition only';
     reportApplyProgress(1,'PCA complete: no components selected.');
     return;
 end
@@ -238,8 +252,13 @@ reportApplyProgress(1,'PCA component removal complete.');
         basisPopup=uicontrol(rightPanel,'Style','popupmenu','Units','normalized','Position',[.06 .705 .88 .04], ...
             'String',{'Automatic: fast approximation for large recordings','Exact PCA (slower; recomputes)'}, ...
             'Value',1+strcmp(opts.basisMethod,'exact'),'FontSize',10,'BackgroundColor',[.16 .16 .18],'ForegroundColor',fg,'Callback',@basisChanged);
-        axPrev=axes('Parent',rightPanel,'Units','normalized','Position',[0.10 0.535 0.84 0.165],'Color',bgAx,'XColor',fg,'YColor',fg); title(axPrev,'PC timecourse preview','Color',fg);
-        txtInfo=uicontrol('Parent',rightPanel,'Style','text','Units','normalized','Position',[0.08 0.470 0.84 0.045],'String','Selected: 0 PCs', 'BackgroundColor',get(rightPanel,'BackgroundColor'),'ForegroundColor',[0.85 0.95 1.00],'FontWeight','bold','FontSize',13);
+        previewK=1;
+        axMap=axes('Parent',rightPanel,'Units','normalized','Position',[.055 .525 .32 .145],'Tag','PCALoadingAxes');
+        axPrev=axes('Parent',rightPanel,'Units','normalized','Position',[.49 .55 .45 .105],'Color',bgAx,'XColor',fg,'YColor',fg,'Tag','PCAScoreAxes');
+        uicontrol(rightPanel,'Style','pushbutton','Units','normalized','Position',[.62 .455 .33 .041], ...
+            'String','Export PC figure','Tag','PCAExportMapScore','Callback',@exportPreview, ...
+            'TooltipString','Export the previewed PC loading magnitude and its signed time course as PNG or PDF.');
+        txtInfo=uicontrol('Parent',rightPanel,'Style','text','Units','normalized','Position',[0.06 0.46 0.54 0.04],'String','Selected: 0 PCs', 'BackgroundColor',get(rightPanel,'BackgroundColor'),'ForegroundColor',[0.85 0.95 1.00],'FontWeight','bold','FontSize',13);
         lb=uicontrol('Parent',rightPanel,'Style','listbox','Units','normalized','Position',[0.08 0.225 0.84 0.225],'String',{'<none>'},'BackgroundColor',[0.16 0.16 0.18],'ForegroundColor',fg,'FontName','Courier New','FontSize',13);
         uicontrol('Parent',rightPanel,'Style','pushbutton','Units','normalized','Position',[0.08 0.135 0.40 0.070],'String','Apply & Close','FontWeight','bold','FontSize',11,'BackgroundColor',[0.20 0.45 0.25],'ForegroundColor','w','Callback',@applyAndClose);
         uicontrol('Parent',rightPanel,'Style','pushbutton','Units','normalized','Position',[0.52 0.135 0.40 0.070],'String','Cancel','FontWeight','bold','FontSize',11,'BackgroundColor',[0.65 0.20 0.20],'ForegroundColor','w','Callback',@cancelAndClose);
@@ -299,7 +318,46 @@ reportApplyProgress(1,'PCA component removal complete.');
             scopeChanged([],[]);
         end
         function previewComponent(k)
-            if k<1||k>K, return; end; cla(axPrev); plot(axPrev,tmin,st.U(idx,k),'Color',lineCol,'LineWidth',1.4); grid(axPrev,'on'); set(axPrev,'Color',bgAx,'XColor',fg,'YColor',fg); title(axPrev,sprintf('PC%d | %s',k,scopeLabel()),'Color',fg);
+            if k<1 || k>K, return; end
+            previewK=k;
+            [loadMap,scores,sliceNumber]=componentView(k);
+            cla(axMap);imagesc(axMap,abs(loadMap));axis(axMap,'image','off');
+            colormap(axMap,hot(256));set(axMap,'Tag','PCALoadingAxes');
+            title(axMap,sprintf('|PC%d loading| · z %d',k,sliceNumber),'Color',fg,'FontSize',9);
+            cla(axPrev);plot(axPrev,tmin,scores(idx),'Color',lineCol,'LineWidth',1.4);
+            grid(axPrev,'on');set(axPrev,'Color',bgAx,'XColor',fg,'YColor',fg,'Tag','PCAScoreAxes');
+            title(axPrev,sprintf('PC%d score',k),'Color',fg,'FontSize',9);
+            xlabel(axPrev,'Time (min)','Color',fg);
+        end
+        function [loadMap,scores,sliceNumber]=componentView(k)
+            temporal=double(st.U(:,k));
+            unit=std(temporal);if unit<=eps(max(1,norm(temporal))), unit=1; end
+            scores=temporal/unit;
+            loadVolume=reshape(double(st.W(:,k))*double(st.sing(k))*unit,[st.Y st.X st.Z]);
+            % For a volume-wide decomposition show the section carrying the largest squared loading.
+            energy=sum(reshape(loadVolume,[],st.Z).^2,1);
+            [~,section]=max(energy);
+            loadMap=loadVolume(:,:,section);sliceNumber=section;
+            if st.scopeInfo.sliceSpecific, sliceNumber=st.scopeInfo.zIndex; end
+            [~,at]=max(abs(loadVolume(:)));
+            if loadVolume(at)<0, scores=-scores;loadMap=-loadMap;end
+        end
+        function exportPreview(~,~)
+            k=previewK;
+            [file,folder]=uiputfile({'*.png','PNG image';'*.pdf','PDF figure'}, ...
+                'Export component map and score',sprintf('PC%d_loading_and_score.png',k));
+            if isequal(file,0), return; end
+            [loadMap,scores,sliceNumber]=componentView(k);
+            outFig=figure('Visible','off','Color','white','Position',[100 100 840 320]);
+            guard=onCleanup(@()delete(outFig)); %#ok<NASGU>
+            layout=tiledlayout(outFig,1,2,'TileSpacing','compact','Padding','compact');
+            mapAxes=nexttile(layout);imagesc(mapAxes,abs(loadMap));axis(mapAxes,'image','off');
+            colormap(mapAxes,hot(256));cb=colorbar(mapAxes);cb.Label.String='Input units per score unit';
+            title(mapAxes,sprintf('PC%d loading magnitude · slice %d',k,sliceNumber));
+            traceAxes=nexttile(layout);plot(traceAxes,(0:st.T-1)*TR/60,scores,'LineWidth',1.2);
+            xlabel(traceAxes,'Time (min)');ylabel(traceAxes,'Signed score');
+            title(traceAxes,sprintf('PC%d · %.1f%% variance',k,100*st.expl(k)));
+            exportgraphics(layout,fullfile(folder,file),'Resolution',300);
         end
         function refreshSelectionUI()
             if isempty(selected), set(lb,'String',{'<none>'}); else, set(lb,'String',arrayfun(@(x)sprintf('PC%-3d  (%.2f%%)',x,100*st.expl(x)),selected,'UniformOutput',false)); end

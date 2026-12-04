@@ -17,6 +17,7 @@ if nargin < 3 || isempty(saveRoot)
 end
 if numel(TR) > 1, TR = TR(end); end
 TR = double(TR);
+validateattributes(TR,{'numeric'},{'scalar','finite','positive'});
 
 % ---------------- FORCE 4D ----------------
 data = single(data);
@@ -56,6 +57,14 @@ if isempty(cfg) || ~isstruct(cfg) || cfg.cancelled
     return;
 end
 
+sampleTimes=(0:origT-1)'*TR;clockSource='scalar TR';
+if isfield(cfg,'timeSeconds')&&~isempty(cfg.timeSeconds)
+    value=cfg.timeSeconds;
+    assert(isnumeric(value)&&isvector(value)&&numel(value)==origT&&all(isfinite(value))&&all(diff(value)>0), ...
+        'deConfUSIon:ScrubTime','timeSeconds must contain one increasing finite timestamp per original frame.');
+    sampleTimes=double(value(:));clockSource='explicit source timestamps';
+end
+
 method = cfg.method;
 interpMethod = cfg.interpMethod;
 showProgress=true; if isfield(cfg,'showProgress'), showProgress=cfg.showProgress; end
@@ -91,6 +100,7 @@ if cfg.doTrim
 end
 
 % ---------------- MASK ----------------
+if trimmed,sampleTimes=sampleTimes(newStart:newEnd);end
 meanVol = mean(data4D,4);
 mx = max(meanVol(:));
 if mx <= 0 || ~isfinite(mx)
@@ -99,6 +109,12 @@ else
     mask = meanVol > 0.05 * mx;
     if ~any(mask(:)), mask = true(size(meanVol)); end
 end
+if isfield(cfg,'mask')&&~isempty(cfg.mask)
+    assert(isequal(size(cfg.mask,[1 2 3]),[Y X Z]),'deConfUSIon:ScrubMask','Mask must match the image grid.');
+    mask=isfinite(cfg.mask)&cfg.mask~=0;
+end
+mask=mask&all(isfinite(data4D),4);
+assert(any(mask(:)),'deConfUSIon:ScrubMask','No finite voxels remain in the fixed scrubbing mask.');
 
 % ---------------- FLATTEN (SINGLE!) ----------------
 flatAll = reshape(data4D, [], T);     % single [V x T]
@@ -115,15 +131,18 @@ for a=1:chunkV:numel(maskIndices)
     deConfUSIon_ui('progressupdate',progress,.05+.3*b/numel(maskIndices),'Computing scrubbing metrics');
 end
 globalSig=globalSum/numel(maskIndices);
-if strcmp(method,'DVARS'), metric=[0 sqrt(differenceSum/numel(maskIndices))];
+if strcmp(method,'DVARS'), metric=[NaN sqrt(differenceSum/numel(maskIndices))];
 elseif strcmp(method,'Global Signal'), metric=globalSig;
 else, error('deConfUSIon:ScrubMetric','Unknown scrubbing metric: %s',method); end
 clear block delta;
 
 % ---------------- THRESHOLD ----------------
-medVal = median(metric);
-madVal = mad(metric, 1);     % median absolute deviation (robust)
+validMetric=metric(isfinite(metric));
+medVal = median(validMetric);
+madVal = mad(validMetric, 1); % raw median absolute deviation, not SD-normalized
 k = 2.5;
+if isfield(cfg,'thresholdMAD'),k=cfg.thresholdMAD;end
+validateattributes(k,{'numeric'},{'scalar','finite','positive'});
 TH = medVal + k * madVal;
 
 badMask = metric > TH;
@@ -138,20 +157,23 @@ if ~isempty(badIdx) && numel(goodIdx) >= 2
     % Chunk size: keep temporary arrays reasonable
     chunkV = min(2000,max(1,floor(32*1024^2/(8*T*3))));
 
-    tGood = goodIdx(:);          % column vector
-    tBad  = badIdx(:);           % column vector
+    tGood = sampleTimes(goodIdx);
+    tBad  = sampleTimes(badIdx);
+    % At a boundary use the nearest retained frame, never an extrapolated
+    % intensity. Interior replacements use the actual acquisition clock.
+    tQuery=min(tGood(end),max(tGood(1),tBad));
 
     for v0 = 1:chunkV:V
         v1 = min(V, v0 + chunkV - 1);
 
         % Ygood: [numGood x chunk] in double for interp1 stability
-        Ygood = double(flatAll(v0:v1, tGood)).';   % transpose -> [G x chunk]
+        Ygood = double(flatAll(v0:v1, goodIdx)).'; % transpose -> [G x chunk]
 
         % Interpolate ONLY bad times -> returns [B x chunk]
-        Ybad = interp1(tGood, Ygood, tBad, interpMethod, 'extrap');
+        Ybad = interp1(tGood, Ygood, tQuery, interpMethod);
 
         % Write back into flatAll (single)
-        flatAll(v0:v1, tBad) = single(Ybad.');     % transpose back -> [chunk x B]
+        flatAll(v0:v1, badIdx) = single(Ybad.');   % transpose back -> [chunk x B]
         deConfUSIon_ui('progressupdate',progress,.35+.6*v1/V,'Interpolating flagged frames');
     end
 end
@@ -170,6 +192,11 @@ stats.percentRemoved  = stats.percentFlagged;          % keep compatibility
 stats.threshold       = TH;
 stats.method          = method;
 stats.interpMethod    = interpMethod;
+stats.badIndices=badIdx;stats.retainedIndices=goodIdx;stats.metric=metric;
+stats.timeSeconds=sampleTimes;stats.clockSource=clockSource;stats.thresholdMAD=k;
+stats.thresholdDefinition='median + thresholdMAD times raw MAD over finite metric values';
+stats.edgePolicy='nearest retained value';stats.maskVoxelCount=nnz(mask);
+stats.replacementIsAcquiredData=false;
 
 stats.trimmed       = trimmed;
 stats.trimStartVol  = trimStartVol;

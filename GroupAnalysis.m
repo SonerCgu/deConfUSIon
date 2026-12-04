@@ -232,6 +232,7 @@ end
 
 %%% ROI defaults
 S.tc_computePSC      = false;
+S.roiTimeUnit        = 'min'; % Internal endpoints and exports remain minutes.
 S.tc_baseMin0        = 0;
 S.tc_baseMin1        = 10;
 S.tc_injMin0         = 5;
@@ -315,6 +316,7 @@ S.previewPairCustomColor = [.55 .55 .55];
 S.previewPairLineWidth = 1.2;
 S.previewPairOpacity = 1;
 S.previewBottomView = 'Groups';
+S.roiPValueSource = 'Quick test';
 S.titrationAssignments = cell(0,2);
 S.titrationXScale = 'Equal spacing';
 S.titrationErrorBand = 'None';
@@ -529,6 +531,15 @@ S.hMode = uicontrol(pROItop,'Style','popupmenu', ...
     'BackgroundColor',C.editBg,'ForegroundColor','w', ...
     'Callback',@onModeChanged);
 
+uicontrol(pROItop,'Style','text','String','ROI time units:', ...
+    'Units','normalized','Position',[.50 .15 .20 .70], ...
+    'BackgroundColor',bg2,'ForegroundColor','w','HorizontalAlignment','left');
+S.hROITimeUnit=uicontrol(pROItop,'Style','popupmenu', ...
+    'String',{'Seconds','Minutes','Hours'},'Value',2,'Tag','GA_ROI_TIME_UNITS', ...
+    'Units','normalized','Position',[.71 .18 .27 .70], ...
+    'BackgroundColor',C.editBg,'ForegroundColor','w','Callback',@onROITimeUnitChanged, ...
+    'TooltipString','Changes ROI window entries and time-course axes. Numerical endpoints and exports retain their canonical minutes.');
+
 pROI = uipanel(pROIBG,'Units','normalized','Position',[0.02 0.60 0.96 0.30], ...
     'Title','ROI settings','BackgroundColor',bg2,'ForegroundColor','w','FontWeight','bold');
 
@@ -540,7 +551,7 @@ S.hTC_ComputePSC = uicontrol(pROI,'Style','checkbox', ...
     'Callback',@onROIChanged);
 
 uicontrol(pROI,'Style','text','String','Injection (min):', ...
-    'Units','normalized','Position',[0.62 0.84 0.16 0.10], ...
+    'Units','normalized','Position',[0.60 0.84 0.18 0.12],'FontSize',10, ...
     'BackgroundColor',bg2,'ForegroundColor','w', ...
     'HorizontalAlignment','left','FontWeight','bold');
 
@@ -1078,13 +1089,16 @@ uicontrol(pStats,'Style','text','String','Test:', ...
     'BackgroundColor',bg2,'ForegroundColor','w','HorizontalAlignment','left','FontWeight','bold');
 
 S.hTest = uicontrol(pStats,'Style','popupmenu', ...
-    'String',{'None','One-sample t-test (vs 0)','Two-sample t-test (Student, equal var)','Two-sample t-test (Welch)','One-way ANOVA (groups)','Paired t-test (matched PairID / animal)'}, ...
+    'String',{'None','One-sample t-test (vs 0)','Two-sample t-test (Student, equal var)','Two-sample t-test (Welch)','One-way ANOVA (groups)','Paired t-test (matched PairID / animal)', ...
+        'Welch one-way ANOVA (groups)','Mann-Whitney U (independent)','Wilcoxon signed-rank (paired)', ...
+        'Wilcoxon signed-rank (vs 0)','Kruskal-Wallis (groups)','Repeated-measures ANOVA (groups)','Friedman (matched groups)'}, ...
     'Units','normalized','Position',[0.14 0.82 0.50 0.14], ...
     'BackgroundColor',C.editBg,'ForegroundColor','w','Callback',@onStatsChanged, ...
     'Value',3);
 
 set(S.hTest,'TooltipString',['Student assumes independent animals and equal variance. Welch allows unequal variance. Select the alternative in Direction. ' ...
-    'Paired uses matching PairID (or Animal ID). Aggregate repeated ROIs/sessions per animal before testing.']);
+    'Paired uses matching PairID (or Animal ID). Quick tests compare Group; use Factor / dose model for condition/dose effects. ' ...
+    'Aggregate repeated ROIs/sessions per animal before testing.']);
 
 uicontrol(pStats,'Style','text','String','Alpha:', ...
     'Units','normalized','Position',[0.66 0.82 0.10 0.13], ...
@@ -1093,6 +1107,10 @@ uicontrol(pStats,'Style','text','String','Alpha:', ...
 S.hAlpha = uicontrol(pStats,'Style','edit','String',num2str(S.alpha), ...
     'Units','normalized','Position',[0.75 0.82 0.10 0.14], ...
     'BackgroundColor',C.editBg,'ForegroundColor','w','Callback',@onStatsChanged);
+uicontrol(pStats,'Style','pushbutton','String','Test help', ...
+    'Units','normalized','Position',[0.87 0.82 0.115 0.14], ...
+    'Tag','GA_StatsHelp','Callback',@(~,~)gaStatsHelp(guidata(hFig)), ...
+    'TooltipString','When to use each test, equations, PACAP examples, assumptions, tails and multiple comparisons.');
 
 uicontrol(pStats,'Style','text','String','Direction:', ...
     'Units','normalized','Position',[0.02 0.65 0.12 0.13], ...
@@ -1119,6 +1137,10 @@ S.hShowPText = uicontrol(pStats,'Style','checkbox','String','Show p-value text',
     'Units','normalized','Position',[0.42 0.49 0.25 0.14], ...
     'Value',double(S.showPText), ...
     'BackgroundColor',bg2,'ForegroundColor','w','Callback',@onStatsChanged);
+uicontrol(pStats,'Style','pushbutton','String','Factor / dose model...', ...
+    'Units','normalized','Position',[0.69 0.49 0.29 0.14], ...
+    'Tag','GA_StatsModel','Callback',@onStatisticalModel, ...
+    'TooltipString','Treatment x dose ANOVA, repeated measurements, mixed models and corrected pairwise tests. Fitted paired injections can be applied to ROI Preview.');
 
 pOut = uipanel(pStats,'Units','normalized','Position',[0.02 0.02 0.96 0.43], ...
     'Title','Outlier screening (within Group x Condition)','BackgroundColor',bg2,'ForegroundColor','w','FontWeight','bold');
@@ -1364,8 +1386,24 @@ S.hPrevBottomView=uicontrol(S.hPrevTop,'Style','popupmenu','String',{'Groups','T
 S.hAssignDoses=mkBtn(S.hPrevTop,'Assign doses...',[.65 .325 .16 .12],C.btnAction,@onAssignDoses);
 set(S.hAssignDoses,'Tag','GA_TitrationAssign');
 S.hTitrationComparisons=mkBtn(S.hPrevTop,'Comparisons...',[.82 .325 .165 .12],C.btnAction,@onTitrationComparisons);
-set(S.hTitrationComparisons,'Tag','GA_TitrationComparisons','FontSize',11);
-set(S.ax1,'Position',[.095 .365 .850 .220]);
+set(S.hTitrationComparisons,'Tag','GA_TitrationComparisons','FontSize',11, ...
+    'TooltipString','Edit comparisons of pooled dose-category means. These labels are used with Plot p-value: Quick test; a fitted paired-model reference contrast is selected separately.');
+set(S.ax1,'Position',[.095 .405 .850 .180]);
+S.hPrevInferenceControls=uipanel(S.hPrevBG,'Units','normalized','Position',[.02 .315 .96 .038], ...
+    'BackgroundColor',bg2,'BorderType','none');
+S.hPrevPValueLabel=uicontrol(S.hPrevInferenceControls,'Style','text','String','Plot p-value:', ...
+    'Units','normalized','Position',[.01 .1 .12 .8],'BackgroundColor',bg2,'ForegroundColor','w', ...
+    'HorizontalAlignment','left','FontSize',10,'Tag','GA_ROI_PValueLabel');
+S.hPrevPValueSource=uicontrol(S.hPrevInferenceControls,'Style','popupmenu', ...
+    'String',{'Quick test','Fitted paired model'},'Value',1, ...
+    'Units','normalized','Position',[.13 .1 .26 .8],'BackgroundColor',C.editBg,'ForegroundColor','w', ...
+    'FontSize',10,'Tag','GA_ROI_PValueSource','Callback',@onROIPValueSourceChanged, ...
+    'TooltipString','Quick test uses Statistics / Export. Fitted paired model uses the reference contrast explicitly applied from the paired-injection window.');
+S.hPrevPairedModel=mkBtn(S.hPrevInferenceControls,'Paired model...',[.405 .08 .205 .84],C.btnAction,@onStatisticalModel);
+set(S.hPrevPairedModel,'Tag','GA_ROI_PairedModel','FontSize',10);
+S.hPrevModelStatus=uicontrol(S.hPrevInferenceControls,'Style','text','String','Quick-test annotations', ...
+    'Units','normalized','Position',[.625 .1 .365 .8],'BackgroundColor',bg2,'ForegroundColor','w', ...
+    'HorizontalAlignment','left','FontSize',10,'Tag','GA_ROI_ModelStatus');
 
 %%% =====================================================================
 %%% INITIALIZE
@@ -1763,7 +1801,7 @@ gaInstallEditSelection(hFig);
     function onSaveList(~,~)
         syncSubjFromTable();
         S0 = guidata(hFig);
-        startPath = getSmartBrowseDir(S0);
+        startPath = gaGroupAnalysisFolder(getSmartBrowseDir(S0));
         [f,p] = uiputfile({'*.mat','MAT list (*.mat)'}, ...
             'Save subject list',fullfile(startPath,'GroupSubjects.mat'));
         if isequal(f,0), return; end
@@ -1788,7 +1826,7 @@ gaInstallEditSelection(hFig);
 
     function onLoadList(~,~)
         S0 = guidata(hFig);
-        startPath = getSmartBrowseDir(S0);
+        startPath = gaGroupAnalysisFolder(getSmartBrowseDir(S0));
         [f,p] = uigetfile({'*.mat','MAT list (*.mat)'},'Load subject list',startPath);
         if isequal(f,0), return; end
         L = load(fullfile(p,f));
@@ -1899,6 +1937,30 @@ gaInstallEditSelection(hFig);
         end
         guidata(hFig,S0);
         updateManualTabs();
+    end
+
+    function onROITimeUnitChanged(src,~)
+        S0=readROISettingsFromUI(guidata(hFig));
+        S0=readPreviewAxisControlsLocal(S0);
+        old=gaPrevField(S0,'roiTimeUnit','min');units={'s','min','h'};new=units{src.Value};
+        controls={'hBase0','hBase1','hInj0','hInj1','hPlat0','hPlat1','hPlatWin', ...
+            'hPkS0','hPkS1','hTC_PeakWin','hPrevXMin','hPrevXMax','hPrevXStep'};
+        for j=1:numel(controls)
+            if ~isfield(S0,controls{j})||~isgraphics(S0.(controls{j})),continue;end
+            control=S0.(controls{j});v=str2double(control.String);
+            if isfinite(v),control.String=sprintf('%.12g',gaTimeUnits('convert',v,old,new));end
+        end
+        names={'Injection (min):','Baseline (min):','Search / interval (min):', ...
+            'Plateau duration (min):','Step (min)','Top X min/max (min)'};
+        for label=reshape(findall(hFig,'Style','text'),1,[])
+            if ~isappdata(label,'GA_ROITimeLabel')&&ischar(label.String)&&any(strcmp(names,label.String))
+                setappdata(label,'GA_ROITimeLabel',label.String);
+            end
+            if isappdata(label,'GA_ROITimeLabel')
+                label.String=strrep(getappdata(label,'GA_ROITimeLabel'),'(min)',['(' new ')']);
+            end
+        end
+        S0.roiTimeUnit=new;guidata(hFig,S0);updatePreview();
     end
 
     function onROIChanged(src,~)
@@ -2583,6 +2645,55 @@ drawnow;
         end
     end
 
+    function onStatisticalModel(src,~)
+        try
+            syncSubjFromTable();S0=readStatsSettingsFromUI(readROISettingsFromUI(guidata(hFig)));
+            settings=S0;settings.testType='None';settings.previewBottomView='Groups';settings.roiPValueSource='Quick test';
+            rows=findActiveROIRowsLocal(settings.subj);
+            assert(~isempty(rows),'GroupAnalysis:StatsRows','Enable ROI time-course rows first.');
+            setStatusText('Preparing animal responses for the statistical model...');
+            [R,~]=callCommon('runROITimecourseAnalysis',settings,settings.subj(rows,:),settings.cache);
+            T=gaStatsInput(R.metricVals,R.subjTable);
+            dose=gaTitration('doses',R.subjTable,S0);doseLabel=strings(size(dose));
+            for i=1:numel(dose),if isfinite(dose(i)),[~,label]=gaTitration('parse',dose(i));doseLabel(i)=string(label);end,end
+            pairedInput=gaPairedInjectionInput(T,doseLabel,R.subjTable);
+            T.Recording=pairedInput.Recording;
+            preview=struct('request',gaPairedModelPreview('request',S0,R.subjTable), ...
+                'applyFcn',@onApplyPairedModelPreview,'invalidateFcn',@onInvalidatePairedModelPreview);
+            if isgraphics(src)&&strcmp(get(src,'Tag'),'GA_ROI_PairedModel')
+                gaPairedInjectionDialog(T,R.metricName,hFig,doseLabel,preview);
+            else
+                gaStatsModelDialog(T,R.metricName,hFig,doseLabel,preview);
+            end
+            setStatusText('Model window opened. After fitting paired injections, click Use in ROI Preview to display its reference p-value.');
+        catch ME
+            errordlg(ME.message,'Statistical model');setStatusText(ME.message);
+        end
+    end
+
+    function onApplyPairedModelPreview(report,origin,owner)
+        assert(isgraphics(hFig),'GroupAnalysis:ModelPreviewHost','Reopen Group Analysis to apply this model.');
+        syncSubjFromTable();S0=readStatsSettingsFromUI(readROISettingsFromUI(guidata(hFig)));
+        settings=S0;settings.testType='None';settings.roiPValueSource='Quick test';
+        rows=findActiveROIRowsLocal(settings.subj);
+        [R,cacheOut]=callCommon('runROITimecourseAnalysis',settings,settings.subj(rows,:),settings.cache);
+        S0=gaPairedModelPreview('bind',S0,R,report,origin,owner);S0.cache=cacheOut;
+        S0.lastROI=gaPairedModelPreview('resolve',R,S0);S0.activeTab='PREV';
+        set(S0.hPrevPValueSource,'Value',2);guidata(hFig,S0);updateManualTabs();updatePreview();
+        if strcmp(get(hFig,'Visible'),'on'),figure(hFig);end
+    end
+
+    function onInvalidatePairedModelPreview(owner)
+        if ~isgraphics(hFig),return;end
+        S0=guidata(hFig);S0=gaPairedModelPreview('invalidate',S0,owner);S0.lastROI=struct();
+        guidata(hFig,S0);updatePreview();
+    end
+
+    function onROIPValueSourceChanged(src,~)
+        S0=guidata(hFig);choices={'Quick test','Paired model'};S0.roiPValueSource=choices{get(src,'Value')};
+        S0.lastROI=struct();guidata(hFig,S0);updatePreview();
+    end
+
     function onStatsChanged(~,~)
         S0 = guidata(hFig);
         previousTest=S0.testType;previousAlpha=S0.alpha;previousTail=S0.testTail;
@@ -3071,11 +3182,24 @@ try, S0 = readPlotScaleSettingsFromUI(S0); catch, end
 
             if isfield(S0,'ax2') && ishghandle(S0.ax2)
                 exportOnePreview(S0.ax2,2,S0,S0.previewStyle);
+                result=getappdata(S0.ax2,'GroupROIResult');
+                if gaPairedModelPreview('selected',S0)
+                    message='Fit and apply a paired model';
+                    if isstruct(result)&&isfield(result,'stats')
+                        if isfinite(result.stats.p),message=[result.stats.type ' | ' gaFormatPValue(result.stats.p)];
+                        else,message='Model changed: refit and apply';end
+                    end
+                    set(S0.hPrevModelStatus,'String',message);
+                else,set(S0.hPrevModelStatus,'String','Quick-test annotations');end
             end
 
             try
                 message='ROI preview plotted.';
-                if strcmpi(S0.previewBottomView,'Titration')&&isappdata(S0.ax2,'GA_TitrationResult')
+                if gaPairedModelPreview('selected',S0)
+                    plotted=getappdata(S0.ax2,'GroupROIResult');
+                    message=[plotted.stats.type ' | ' gaFormatPValue(plotted.stats.p)];
+                    if isfinite(plotted.stats.p),message=[message ' | ' plotted.stats.effectLabel];end
+                elseif strcmpi(S0.previewBottomView,'Titration')&&isappdata(S0.ax2,'GA_TitrationResult')
                     doseResult=getappdata(S0.ax2,'GA_TitrationResult');
                     result=doseResult.comparisonResults;
                     message=sprintf('Titration: %d category/animal points; %d unassigned treatment row(s). %d/%d comparisons computed (%s).', ...
@@ -4201,11 +4325,14 @@ end
 x0 = previewAxisNumLocal(S,'hPrevXMin');
 x1 = previewAxisNumLocal(S,'hPrevXMax');
 step=previewAxisNumLocal(S,'hPrevXStep');
+unit=gaPrevField(S,'roiTimeUnit','min');
+x0=gaTimeUnits('toMinutes',x0,unit);x1=gaTimeUnits('toMinutes',x1,unit);
+step=gaTimeUnits('toMinutes',step,unit);
 S.plotX.step=0; if isfinite(step) && step>0, S.plotX.step=step; end
 if isfinite(x0) && isfinite(x1) && x1<=x0
     x0=gaPrevField(S.plotX,'xmin',0); x1=gaPrevField(S.plotX,'xmax',20);
     if ~isfinite(x0)||~isfinite(x1)||x1<=x0, x0=0; x1=20; end
-    set(S.hPrevXMin,'String',num2str(x0)); set(S.hPrevXMax,'String',num2str(x1));
+    set(S.hPrevXMin,'String',num2str(gaTimeUnits('fromMinutes',x0,unit))); set(S.hPrevXMax,'String',num2str(gaTimeUnits('fromMinutes',x1,unit)));
 end
 if isfinite(x0) || isfinite(x1)
     S.plotX.auto = false;
@@ -4246,16 +4373,17 @@ end
 
 function S = readROISettingsFromUI(S)
 try, S.tc_computePSC = logical(get(S.hTC_ComputePSC,'Value')); catch, end
-try, S.tc_baseMin0 = safeNum(get(S.hBase0,'String'),S.tc_baseMin0); catch, end
-try, S.tc_baseMin1 = safeNum(get(S.hBase1,'String'),S.tc_baseMin1); catch, end
-try, S.tc_injMin0 = safeNum(get(S.hInj0,'String'),S.tc_injMin0); catch, end
-try, S.tc_injMin1 = safeNum(get(S.hInj1,'String'),S.tc_injMin1); catch, end
-try, S.tc_peakSearchMin0 = safeNum(get(S.hPkS0,'String'),S.tc_peakSearchMin0); catch, end
-try, S.tc_peakSearchMin1 = safeNum(get(S.hPkS1,'String'),S.tc_peakSearchMin1); catch, end
-try, S.tc_plateauMin0 = safeNum(get(S.hPlat0,'String'),S.tc_plateauMin0); catch, end
-try, S.tc_plateauMin1 = safeNum(get(S.hPlat1,'String'),S.tc_plateauMin1); catch, end
-try, S.tc_plateauWinMin = str2double(get(S.hPlatWin,'String')); catch, end
-try, S.tc_peakWinMin = safeNum(get(S.hTC_PeakWin,'String'),S.tc_peakWinMin); catch, end
+unit=gaPrevField(S,'roiTimeUnit','min');
+fields={'tc_baseMin0','tc_baseMin1','tc_injMin0','tc_injMin1','tc_peakSearchMin0', ...
+    'tc_peakSearchMin1','tc_plateauMin0','tc_plateauMin1','tc_plateauWinMin','tc_peakWinMin'};
+controls={'hBase0','hBase1','hInj0','hInj1','hPkS0','hPkS1','hPlat0','hPlat1','hPlatWin','hTC_PeakWin'};
+for j=1:numel(fields)
+    if isfield(S,controls{j})&&isgraphics(S.(controls{j}))
+        v=str2double(get(S.(controls{j}),'String'));
+        if isfinite(v),S.(fields{j})=gaTimeUnits('toMinutes',v,unit);
+        elseif strcmp(fields{j},'tc_plateauWinMin'),S.(fields{j})=NaN;end
+    end
+end
 try, S.tc_trimPct = safeNum(get(S.hTC_Trim,'String'),S.tc_trimPct); catch, end
 try
     items = get(S.hTC_Metric,'String');
@@ -4275,8 +4403,11 @@ try
     tails={'both','right','left'};S.testTail=tails{get(S.hTestTail,'Value')};
     rows=findActiveROIRowsLocal(S.subj);
     labels=GroupAnalysis_Common('testTailChoices',S.subj(rows,3),S);
-    enabled='on';if strcmpi(S.testType,'None')||contains(S.testType,'ANOVA'),enabled='off';end
+    enabled='on';if strcmpi(S.testType,'None')||contains(S.testType,'ANOVA')||contains(S.testType,'Kruskal')||contains(S.testType,'Friedman'),enabled='off';end
     set(S.hTestTail,'String',labels,'Enable',enabled);
+    c=gaStatsCatalog();ix=find(strcmp({c.quickLabel},S.testType),1);
+    if ~isempty(ix),set(S.hTest,'TooltipString',[c(ix).summary ' Quick tests compare Group; Condition is metadata. ' ...
+            'Use Factor / dose model for additional factors. Click Test help for assumptions, equations and examples.']);end
 catch
 end
 try, S.alpha = safeNum(get(S.hAlpha,'String'),S.alpha); catch, end
@@ -4355,6 +4486,11 @@ try, set(S.hPrevBG,'BackgroundColor',bgMain); catch, end
 try, set(S.hPrevTop,'BackgroundColor',bgTop,'ForegroundColor',fg); catch, end
 try, set(S.hPrevROIControls,'BackgroundColor',bgTop); catch, end
 try
+    set(S.hPrevInferenceControls,'BackgroundColor',bgTop);
+    set(findall(S.hPrevInferenceControls,'Style','text'),'BackgroundColor',bgTop,'ForegroundColor',fg);
+catch
+end
+try
     set(S.hPrevPairControls,'BackgroundColor',bgTop);
     set(findall(S.hPrevPairControls,'Style','text'),'BackgroundColor',bgTop,'ForegroundColor',fg);
     set(S.hPrevPairOpacity,'BackgroundColor',editBg);
@@ -4363,7 +4499,7 @@ end
 try, set(S.ax1,'Color',bgMain,'XColor',fg,'YColor',fg); catch, end
 try, set(S.ax2,'Color',bgMain,'XColor',fg,'YColor',fg); catch, end
 
-btns = {'hPrevExportTop','hPrevExportBot','hPrevExportBoth','hPrevChooseAnimals'};
+btns = {'hPrevExportTop','hPrevExportBot','hPrevExportBoth','hPrevChooseAnimals','hPrevPairedModel'};
 for kk = 1:numel(btns)
     try
         h = S.(btns{kk});
@@ -4385,7 +4521,7 @@ for kk = 1:numel(texts)
     end
 end
 
-edits = {'hPrevStyle','hSmoothWin','hPrevColorA','hPrevColorB','hPrevPairColor','hPrevPairWidth','hPrevErrorBand','hPrevTCView','hPrevAnimalCondition'};
+edits = {'hPrevStyle','hSmoothWin','hPrevColorA','hPrevColorB','hPrevPairColor','hPrevPairWidth','hPrevErrorBand','hPrevTCView','hPrevAnimalCondition','hPrevPValueSource'};
 for kk = 1:numel(edits)
     try
         h = S.(edits{kk});
@@ -4926,7 +5062,9 @@ if whichPlot == 1
 else
     ga_plot_roi_bottom(ax,R,S,fgCol,bgCol,colA,colB,showAnimalLabels);
     if isfield(S,'ax2')&&isequal(ax,S.ax2)
-        if strcmpi(gaPrevField(S,'previewBottomView','Groups'),'Titration')
+        if gaPairedModelPreview('selected',S)
+            gaPairedModelPreview('layout',ax);
+        elseif strcmpi(gaPrevField(S,'previewBottomView','Groups'),'Titration')
             gaTitrationPreviewLayout(ax);
         else
             set(ax,'Units','normalized','Position',[.095 .06 .85 .245]);
@@ -4974,7 +5112,7 @@ for g=1:numel(R.group)
 end
 [allY,lineHs,leg]=GroupAnalysis_Common('drawROITimecourseCurves',ax,R,S,colors,lineW,shadeA);
 
-xlabel(ax,'Time (min)','Color',fgCol,'FontWeight','bold');
+xlabel(ax,['Time (' gaTimeUnits('label',[],gaPrevField(S,'roiTimeUnit','min')) ')'],'Color',fgCol,'FontWeight','bold');
 if R.unitsPercent, yLabel='PSC (%)'; else, yLabel='Signal'; end
 ylabel(ax,yLabel,'Color',fgCol,'FontWeight','bold');
 title(ax,'','Color',fgCol,'FontWeight','bold');
@@ -5034,10 +5172,11 @@ for i = 1:numel(metricVals)
     end
 end
 
-pointX=nan(size(metricVals));
+pointX=nan(size(metricVals)); pointArea=zeros(1,numel(gNames));
 for g=1:numel(gNames)
     ii=find(strcmpi(grp,gNames{g}) & isfinite(metricVals));
-    for k=1:numel(ii), pointX(ii(k))=g+ga_jitter(ii(k),.22); end
+    [offset,pointArea(g)]=gaSpreadGroupPoints(ax,metricVals(ii),numel(gNames),145);
+    pointX(ii)=g+offset;
 end
 if gaPrevField(S,'previewConnectAnimals',false)
     pairStyle=struct('lineWidth',gaPrevField(S,'previewPairLineWidth',1.2),'opacity',gaPrevField(S,'previewPairOpacity',1));
@@ -5062,11 +5201,11 @@ for g = 1:numel(gNames)
     for k = 1:numel(idxRows)
         ii = idxRows(k);
         y = metricVals(ii);
-        x = g + ga_jitter(ii,0.22);
-        scatter(ax,x,y,145, ...
+        x = pointX(ii);
+        scatter(ax,x,y,pointArea(g), ...
             'MarkerFaceColor',cc, ...
             'MarkerEdgeColor',cc, ...
-            'LineWidth',1.3, ...
+            'LineWidth',min(1.3,.12*sqrt(pointArea(g))), ...
             'HandleVisibility','off','Tag','GA_ROI_Animals');
         allY(end+1) = y; %#ok<AGROW>
 
@@ -5089,7 +5228,12 @@ for g = 1:numel(gNames)
     end
 
     mu = mean(vals);
-    plot(ax,[g-0.28 g+0.28],[mu mu], ...
+    meanX=g+[-.28 .28];
+    if numel(vals)>1 && max(abs(vals-mu))<=8*eps(max(1,abs(mu)))
+        % A mean line across a tied group would conceal every subject.
+        meanX=g+[-.37 -.29 NaN .29 .37];
+    end
+    plot(ax,meanX,repmat(mu,size(meanX)), ...
         '-', ...
         'Color',cc, ...
         'LineWidth',3.8, ...
@@ -5273,8 +5417,8 @@ try
         if isfinite(x1), xmax = x1; end
     end
     if isfinite(xmin) && isfinite(xmax) && xmax > xmin
-        xlim(ax,[xmin xmax]);
-        GroupAnalysis_Common('applyTimeTicks',ax,gaPrevField(S.plotX,'step',0));
+        xlim(ax,gaTimeUnits('fromMinutes',[xmin xmax],gaPrevField(S,'roiTimeUnit','min')));
+        GroupAnalysis_Common('applyTimeTicks',ax,gaTimeUnits('fromMinutes',gaPrevField(S.plotX,'step',0),gaPrevField(S,'roiTimeUnit','min')));
     end
 catch
 end
@@ -5310,6 +5454,7 @@ try
     if ~gaPrevField(S,'tc_showInjectionBox',true), return; end
     x0 = gaPrevField(S,'tc_injMin0',NaN);
     x1 = gaPrevField(S,'tc_injMin1',NaN);
+    x0=gaTimeUnits('fromMinutes',x0,gaPrevField(S,'roiTimeUnit','min'));x1=gaTimeUnits('fromMinutes',x1,gaPrevField(S,'roiTimeUnit','min'));
     if ~isfinite(x0) || ~isfinite(x1) || x1 <= x0, return; end
     xl = xlim(ax);
     yl = ylim(ax);
@@ -5468,10 +5613,7 @@ function s = ga_stars(p)
 s=gaSignificanceStars(p);
 end
 
-function j = ga_jitter(k,amp)
-if nargin < 2, amp = 0.16; end
-j = amp * (mod(double(k)*37,100)/100 - 0.5);
-end
+
 
 
 
@@ -5492,6 +5634,7 @@ gaPrevApplyY(ax,allY,gaPrevField(S,'plotTop',struct('auto',true,'forceZero',fals
 if gaPrevField(S,'tc_showInjectionBox',true)
     yl = ylim(ax);
     x0 = gaPrevField(S,'tc_injMin0',NaN); x1 = gaPrevField(S,'tc_injMin1',NaN);
+    x0=gaTimeUnits('fromMinutes',x0,gaPrevField(S,'roiTimeUnit','min'));x1=gaTimeUnits('fromMinutes',x1,gaPrevField(S,'roiTimeUnit','min'));
     if isfinite(x0) && isfinite(x1) && x1 > x0
         hp = patch(ax,[x0 x1 x1 x0],[yl(1) yl(1) yl(2) yl(2)],[1 1 0],'FaceAlpha',0.10,'EdgeColor','none','HandleVisibility','off');
         try, uistack(hp,'bottom'); catch, end
@@ -5516,9 +5659,11 @@ for g = 1:numel(gNames)
     se = std(v,0)./sqrt(max(1,numel(v)));
     col = gaPrevGroupColor(R,gNames{g},g);
     bar(ax,g,mu,0.55,'FaceColor',col,'EdgeColor','none');
-xj = g + linspace(-0.12,0.12,numel(v));
-    scatter(ax,xj,v,55,'MarkerFaceColor',col,'MarkerEdgeColor',fg,'LineWidth',0.8);
+    [offset,area]=gaSpreadGroupPoints(ax,v,numel(gNames),55);
+    scatter(ax,g+offset,v,area,'MarkerFaceColor',col,'MarkerEdgeColor',fg, ...
+        'LineWidth',min(.8,.12*sqrt(area)),'Tag','GA_ROI_Animals');
 end
+xlim(ax,[.4 numel(gNames)+.6]);
 set(ax,'XTick',1:numel(gNames),'XTickLabel',gaPrevDisplayNames(R));
 try, xtickangle(ax,20); catch, end
 ylabel(ax,gaPrevField(R,'metricName','Metric'),'Color',fg,'FontWeight','bold','Interpreter','none');
@@ -9529,7 +9674,7 @@ try
     if isfield(S,'hFCYMin') && ~isempty(S.hFCYMin) && ishghandle(S.hFCYMin), fcGASetCtrlPos_20260624(S.hFCYMin,pStrip,[0.125 0.165 0.045 0.650]); end
     if isfield(S,'hFCYMax') && ~isempty(S.hFCYMax) && ishghandle(S.hFCYMax), fcGASetCtrlPos_20260624(S.hFCYMax,pStrip,[0.175 0.165 0.045 0.650]); end
     if isfield(S,'hFCYStep') && ~isempty(S.hFCYStep) && ishghandle(S.hFCYStep), fcGASetCtrlPos_20260624(S.hFCYStep,pStrip,[0.225 0.165 0.045 0.650]); end
-    hPlotLab = fcGAFindControlText_20260624(fig,'Plot','text');
+    hPlotLab = fcGAFindControlText_20260624(pFCBG,'Plot','text');
     fcGASetCtrlPos_20260624(hPlotLab,pStrip,[0.295 0.170 0.045 0.650]);
     if isfield(S,'hFCPlotColor') && ~isempty(S.hFCPlotColor) && ishghandle(S.hFCPlotColor), fcGASetCtrlPos_20260624(S.hFCPlotColor,pStrip,[0.345 0.165 0.090 0.650]); end
     hAnimals = []; try, if isfield(S,'hFCAnimals') && ishghandle(S.hFCAnimals), hAnimals = S.hFCAnimals; end, catch, end

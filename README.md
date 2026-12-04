@@ -2,6 +2,11 @@
 
 **A MATLAB graphical toolbox for functional ultrasound imaging analysis.**
 
+Load reconstructed Doppler movies, inspect quality, apply justified processing,
+review atlas alignment and extract regional time courses, functional
+connectivity and group summaries. Supported workflows include single 2D
+planes, sequential 2D probe recordings with a step motor and volumetric 3D
+probe data.
 
 ## Manuals
 
@@ -30,6 +35,10 @@ labels and technical interpretation.
 The [deConfUSIon website](https://deconfusion.bloomyhake8.chatgpt.site)
 provides searchable guides and the same downloads.
 
+The [7 November analysis additions](docs/Analysis_Controls_2026-11-07.md)
+document source-timed task GLMs, filled-outline masks, PCA inspection,
+source-time scrubbing and ROI time-unit controls added after these manuals.
+
 ## Installation
 
 1. Download or clone the complete repository and keep its directory structure.
@@ -46,6 +55,23 @@ Individual operations require their corresponding MATLAB products, including
 Image Processing Toolbox for registration and Signal Processing Toolbox for
 the relevant filter families. Consult the handbook and the actual
 missing-function message for operation-specific requirements.
+
+### BIDS interchange and group statistics
+
+The **BIDS** menu supports opt-in fUSI-BIDS import/export targeting BEP040 draft
+v0.0.13, preserving existing MAT analyses. See the [BIDS guide and compatibility
+test checklist](docs/fUSI_BIDS.md) for timing, geometry, chunks, events and export
+limits.
+
+Group Analysis adds rank tests, repeated-measures tests, a **Factor / dose
+model** window for treatment x dose ANOVA/mixed models, corrected pairwise
+comparisons and **Test help** with equations, assumptions and PACAP examples.
+See the [statistics guide and test checklist](docs/Group_Statistics.md).
+The [paired-injection workflow](docs/Paired_Injection_Model.md) adds a
+target-minus-control mixed model for repeated bilateral injection scans,
+with injection order, PACAP dose and an auditable technical-QC table.
+Advanced statistical methods require Statistics and Machine Learning Toolbox;
+the existing base-MATLAB t-tests remain available.
 
 ### Linux and macOS
 

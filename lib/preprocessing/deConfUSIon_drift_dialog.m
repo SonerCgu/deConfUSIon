@@ -13,7 +13,10 @@ if isfield(defaults,'nFrames') && ~isempty(defaults.nFrames)
     try, nFrames = double(defaults.nFrames); catch, nFrames = NaN; end
 end
 runLen = NaN;
-if isfinite(nFrames) && nFrames > 0 && isfinite(TR) && TR > 0, runLen = nFrames * TR; end
+if isfinite(nFrames) && nFrames > 0 && isfinite(TR) && TR > 0, runLen = (nFrames-1) * TR; end
+if isfield(defaults,'timeSeconds')&&numel(defaults.timeSeconds)>1
+    runLen=double(defaults.timeSeconds(end)-defaults.timeSeconds(1));
+end
 imgData = [];
 if isfield(defaults,'I') && ~isempty(defaults.I), imgData = defaults.I; end
 startRoot = pwd;
@@ -78,15 +81,22 @@ mOpts = { ...
     {'cutoff'}, ...
     {'roi'}};
 
+% General analysis choices precede the retained study-specific estimators.
+mKey=[{'taskglm'} mKey];
+mName=[{'TASK GLM - explicit event design'} mName];
+mDesc=[{'Fit repeated-event boxcars, FIR bins or supplied task columns jointly with drift and custom nuisance regressors at actual sample times.'} mDesc];
+mCav=[{'Inspect your data and the design. OLS does not model serial noise; the task dialog creates no significance map.'} mCav];
+mOpts=[{{}} mOpts];mRank=1:numel(mKey);
+
 % ---- DECONF_METHODSCOPE_V1: routine 4 by default, all 11 via toggle ----
 showAllMethods = false;
 try, showAllMethods = logical(getpref('deConfUSIon','driftShowAllMethods',false)); catch, showAllMethods = false; end
 reopenRequested = false;
 if ~showAllMethods
-    mKeep = {'pacap_response','glm','compcor','vehicle'};
-    keepMask = ismember(mKey, mKeep);
-    mKey=mKey(keepMask); mName=mName(keepMask); mDesc=mDesc(keepMask);
-    mCav=mCav(keepMask); mOpts=mOpts(keepMask); mRank=1:numel(mKey);
+    mKeep = {'poly','taskglm','compcor','dct'};
+    [~,keepIndex] = ismember(mKeep,mKey);
+    mKey=mKey(keepIndex); mName=mName(keepIndex); mDesc=mDesc(keepIndex);
+    mCav=mCav(keepIndex); mOpts=mOpts(keepIndex); mRank=1:numel(mKey);
 end
 
 sel = 1;
@@ -127,7 +137,7 @@ gap = 0.006; nMwin = numel(mKey);
 hgt = max(0.045, (0.945 - (nMwin-1)*gap)/nMwin); y0 = 0.965-hgt;
 for ii=1:numel(mKey)
     if mRank(ii)<=3
-        lbl = sprintf('%s\nRECOMMENDED #%d',mName{ii},mRank(ii));
+        lbl = mName{ii};
     else
         lbl = mName{ii};
     end
@@ -231,7 +241,7 @@ paintAll();
 if showAllMethods
     btnScopeLabel = 'SHOW ROUTINE 4 ONLY';
 else
-    btnScopeLabel = 'SHOW ALL 11 METHODS';
+    btnScopeLabel = 'SHOW SPECIALIZED METHODS';
 end
 uicontrol(f,'Style','pushbutton','String',btnScopeLabel,'Units','normalized','Position',[0.02 0.010 0.18 0.030], ...
     'BackgroundColor',[0.22 0.22 0.26],'ForegroundColor',WHT,'FontName',FONT,'FontSize',12,'FontWeight','bold', ...
@@ -350,7 +360,7 @@ end
             if a==restoreSel, set(hRes(a),'BackgroundColor',MINT,'ForegroundColor',[0.05 0.05 0.05],'FontWeight','bold');
             else, set(hRes(a),'BackgroundColor',CARD,'ForegroundColor',WHT,'FontWeight','normal'); end
         end
-        if mRank(sel)<=3, set(hTitle,'String',sprintf('%s        recommended #%d',mName{sel},mRank(sel)));
+        if mRank(sel)<=3, set(hTitle,'String',mName{sel});
         else, set(hTitle,'String',mName{sel}); end
         set(hDesc,'String',mDesc{sel});
         set(hCav,'String',['Caveat: ' mCav{sel}]);
@@ -442,6 +452,11 @@ end
     function onOK()
         rN={'baseline','runmean','none'};
         k=mKey{sel};
+        if strcmp(k,'taskglm')
+            set(f,'Visible','off');candidate=fusiGLMDialog(defaults);
+            if candidate.cancelled,set(f,'Visible','on');return;end
+            cfg=candidate;uiresume(f);delete(f);return;
+        end
         need=mOpts{sel};
         b1=str2double(get(hB1,'String'));
         b2=str2double(get(hB2,'String'));

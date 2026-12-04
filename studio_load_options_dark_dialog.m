@@ -133,6 +133,10 @@ uicontrol(dlg,'Style','pushbutton', 'String','Proceed', 'Units','pixels', 'Posit
 
 drawnow;
 onCustomTR();
+if isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+    set([hUseDefaultTR hUseCustomTR hCustomTRms],'Enable','off');
+    set(hTRHint,'String','BIDS acquisition timestamps are preserved. Change sampling explicitly with BIDS > Resample after import.');
+end
 % This initial import dialog is deliberately a normal, centered window.
 setappdata(dlg,'deConfUSIonNoMaximize',true);
 deConfUSIon_ui('present',dlg);
@@ -259,6 +263,9 @@ function info = localProbeInfoPatch16(probeTypeIn, defaultTRIn, data, meta)
 info = struct();
 info.displayName = '2D probe';
 info.defaultTR = 0.320;
+if isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+    info.displayName=fusiBidsProbeLabel(data);info.defaultTR=data.TR;return;
+end
 
 summary = lower([localToCharPatch16(probeTypeIn) ' ' localStructSummaryPatch16(meta,0) ' ' localStructSummaryPatch16(data,0)]);
 

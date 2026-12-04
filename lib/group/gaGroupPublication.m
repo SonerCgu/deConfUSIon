@@ -54,8 +54,11 @@ set(ax,'Units','pixels','FontUnits','points','FontName','Arial','FontSize',font*
 setappdata(ax,'GA_ExportScale',scale);
 % GUI markers are deliberately larger. Use physical paper sizes here, and
 % scale both area and line width so the preview matches the saved figure.
-set(findall(ax,'Tag','GA_ROI_Animals'),'SizeData',32*scale^2,'LineWidth',.5*scale);
 set(findall(ax,'Tag','GA_ROI_Mean'),'LineWidth',1.5*scale);
+set(findall(ax,'Tag','GA_TitrationAnimals'),'SizeData',32*scale^2,'LineWidth',.5*scale);
+set(findall(ax,'Tag','GA_TitrationMean'),'LineWidth',1.5*scale);
+set(findall(ax,'Tag','GA_TitrationError'),'LineWidth',.9*scale,'CapSize',4*scale);
+set(findall(ax,'Tag','GA_TitrationPair'),'LineWidth',.9*scale);
 pairs=findall(ax,'Tag','GA_ROI_ANIMAL_PAIR');
 for pair=pairs(:)',set(pair,'LineWidth',get(pair,'LineWidth')*scale);end
 texts=findall(ax,'Type','text');
@@ -87,6 +90,23 @@ if dataHeight<20*mm
     error('GroupAnalysis:GroupPublicationDense','These labels need more space. Choose Square or Wide.');
 end
 dataBox=[left bottom dataWidth dataHeight];set(ax,'Position',dataBox,'XLim',xLimits,'YLim',limits);
+% Refit marker sizes after label margins and paper scaling have fixed the
+% axes width. Preserve the preview's per-subject and paired-line positions.
+points=findall(ax,'Type','scatter','Tag','GA_ROI_Animals');
+if ~isempty(points)
+    x=arrayfun(@(h)double(h.XData(:)),points,'UniformOutput',false);
+    groups=cellfun(@(coordinates)round(coordinates(1)),x);
+    for group=unique(groups(:))'
+        members=groups==group;
+        lanes=unique(vertcat(x{members}));
+        diameter=sqrt(32)*scale;
+        if numel(lanes)>1
+            separation=min(diff(lanes))*dataWidth/diff(xLimits)*72/ppi;
+            diameter=min(diameter,.8*separation);
+        end
+        set(points(members),'SizeData',diameter^2,'LineWidth',min(.5*scale,.12*diameter));
+    end
+end
 positionSummary(ax,labels,brackets,scale,mm);
 if titleHeight>0
     set(titleHandle,'Units','pixels','Position',[dataWidth/2 dataHeight+required+gap 0], ...

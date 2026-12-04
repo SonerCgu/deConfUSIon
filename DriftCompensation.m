@@ -25,7 +25,10 @@ switch lower(char(action))
         opts=struct();
         if numel(varargin)>=4 && isstruct(varargin{4}), opts=varargin{4}; end
         method=''; if isfield(opts,'method'), method=lower(strtrim(char(opts.method))); end
-        if any(strcmp(method,{'pacap','pacap_response','pacap_response_estimator','early_pacap_delayed_drift'}))
+        if strcmp(method,'taskglm')
+            clock=varargin{2};if isfield(opts,'timeSeconds')&&~isempty(opts.timeSeconds),clock=opts.timeSeconds;end
+            [varargout{1:nargout}]=fusiGLM(varargin{1},clock,opts,varargin{3});
+        elseif any(strcmp(method,{'pacap','pacap_response','pacap_response_estimator','early_pacap_delayed_drift'}))
             [outI,stats]=deConfUSIon_pacap_response_estimator(varargin{:});
             stats=deConfUSIon_pacap_common_drift_stats(stats,varargin{1},outI,varargin{2},opts);
             varargout={outI,stats};

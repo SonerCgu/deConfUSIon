@@ -214,6 +214,7 @@ function liveViewerCallback(~,~)
         % Pass analysed/save paths explicitly to Live Viewer
         % -----------------------------------------------------
         metaForViewer.exportPath = studio.exportPath;
+        if isfield(data,'nativeColumnOneSide'),metaForViewer.nativeColumnOneSide=data.nativeColumnOneSide;end
         metaForViewer.savePath   = studio.exportPath;
         metaForViewer.outPath    = studio.exportPath;
 metaForViewer.analysedPath = studio.exportPath;
@@ -407,6 +408,8 @@ end
     par.datasetTag = studio.activeDataset;
     par.meta = studio.meta;
     if isfield(data,'voxelSize') && ~isempty(data.voxelSize), par.voxelSize = data.voxelSize; end
+if isfield(data,'nativeColumnOneSide'),par.nativeColumnOneSide=data.nativeColumnOneSide;
+elseif isfield(studio.meta,'nativeColumnOneSide'),par.nativeColumnOneSide=studio.meta.nativeColumnOneSide;end
 par.selectorRoot = studio.exportPath;
 
 par.visualizationPath = fullfile(studio.exportPath,'Visualization');
@@ -1659,6 +1662,9 @@ function [probeType, defaultTR] = detectProbeTypeFromMeta(data, meta)
 
 probeType = '2D Probe';
 defaultTR = 0.320;
+if isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+    probeType=fusiBidsProbeLabel(data);defaultTR=data.TR;return;
+end
 
 try
     if isfield(meta,'rawMetadata') && isfield(meta.rawMetadata,'probeTypeAutoDetected') ...
@@ -5060,6 +5066,9 @@ end
 function tr = studio_probe_default_tr_seconds(probeType, data)
     %#ok<INUSD>
     tr = 0.320;
+    if isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+        tr=data.TR;return;
+    end
 
     try
         s = lower(strtrim(char(probeType)));

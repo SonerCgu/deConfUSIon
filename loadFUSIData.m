@@ -51,6 +51,7 @@ extKey = getFileTypeKey(dataFile);
 
 TRWasImputed = false;
 TRDetectionSource = '';
+bids=[];
 
 switch extKey
 
@@ -323,6 +324,7 @@ end
     case {'.nii','.nii.gz'}
         reportProgress(progress,NaN,'Reading NIfTI header...');
         ni = niftiinfo(dataFile);
+        bids=fusiBidsRead(dataFile,ni);
         dimsN = double(ni.ImageSize);
         if numel(dimsN)<4 || dimsN(4)<2
             error('deConfUSIon:StaticNifti','Raw dataset import requires a 4D time series. This NIfTI is a spatial summary; select the original functional recording instead.');
@@ -348,7 +350,9 @@ end
             TR=fallbackTR;
             if isempty(TR), TR=1; end
             TRWasImputed=true;
-            warning('deConfUSIon:NiftiTR','NIfTI has no usable time units. Confirm the provisional TR %.6g seconds at loading.',TR);
+            if isempty(bids)
+                warning('deConfUSIon:NiftiTR','NIfTI has no usable time units. Confirm the provisional TR %.6g seconds at loading.',TR);
+            end
             TRDetectionSource='provisional fallback; confirmation required';
         else
             TRDetectionSource='NIfTI header and explicit units';
@@ -357,6 +361,16 @@ end
         meta.rawMetadata.TRDetectionSource=TRDetectionSource;
         meta.rawMetadata.TRBeforeUserChoiceSec=TR;
         if ~TRWasImputed, meta.rawMetadata.TRDetectedFromFileSec=TR; end
+        if ~isempty(bids)
+            TR=bids.timing.TR;TRWasImputed=false;
+            meta.rawMetadata.bids=bids;
+            meta.rawMetadata.tsec=bids.timing.tsec;
+            meta.rawMetadata.regularSampling=bids.timing.regularSampling;
+            meta.rawMetadata.TRWasImputed=false;
+            meta.rawMetadata.TRDetectedFromFileSec=TR;
+            meta.rawMetadata.TRBeforeUserChoiceSec=TR;
+            meta.rawMetadata.TRDetectionSource='fUSI-BIDS acquired timing';
+        end
         TotalTimeSec=size(I,ndims(I))*TR;
 
     otherwise
@@ -382,6 +396,12 @@ if strcmp(extKey,'.mat')
     elseif strcmp(pickedVarName,'data.I'), data=S.data;
     end
 end
+bidsSavedTsec=[];bidsSavedRegular=[];
+if isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+    data.sampleSpanSec=data.tsec(end)-data.tsec(1);
+    if isfield(data,'tsec'),bidsSavedTsec=data.tsec;end
+    if isfield(data,'regularSampling'),bidsSavedRegular=data.regularSampling;end
+end
 data.I            = single(I);
 data.TR           = double(TR);
 data.nVols        = double(nVols);
@@ -401,6 +421,23 @@ data.timingConfirmed = ~TRWasImputed;
 data.regularSampling = true;
 if isfield(meta.rawMetadata,'regularSampling'), data.regularSampling=meta.rawMetadata.regularSampling; end
 if isfield(meta,'voxelSize'), data.voxelSize=meta.voxelSize; end
+if ~isempty(bids)
+    data.bids=bids;data.voxelSizeUnit=char(ni.SpaceUnits);
+    if isfield(bids.metadata,'DeconfusionSignalType')&&strcmp(bids.metadata.DeconfusionSignalType,'PercentSignalChange')
+        data.inputIsPSC=true;meta.inputIsPSC=true;
+    end
+elseif isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+    % New BIDS-derived MAT results retain their actual current sample times.
+    % No legacy MAT timing/geometry is changed by this compatibility branch.
+    if numel(bidsSavedTsec)==nVols,data.tsec=double(bidsSavedTsec(:)');end
+    if ~isempty(bidsSavedRegular),data.regularSampling=bidsSavedRegular;end
+    meta.rawMetadata.bids=data.bids;
+end
+if isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+    data.bids.importTR=data.TR;
+    meta.rawMetadata.bids=data.bids;
+    meta.rawMetadata.probeTypeAutoDetected=fusiBidsProbeLabel(data);
+end
 
 % HUMOR_LOAD_MOTOR_METADATA_PATCH_V2
 try

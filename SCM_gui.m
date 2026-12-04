@@ -383,6 +383,14 @@ fig = figure( ...
     'ToolBar', 'none', ...
     'NumberTitle', 'off');
 
+fusiNativeLateralityMenu(fig,par,nZ);
+publicationMenu = uimenu(fig,'Label','Figures');
+uimenu(publicationMenu,'Label','Export event-aligned ROI responses (PNG)...', ...
+    'Tag','SCMExportEventResponses','Callback',@chooseEventResponses);
+setappdata(fig,'FUSIExportEventResponses',@exportEventResponses);
+uimenu(publicationMenu,'Label','Export paired opacity maps (PNG)...', ...
+    'Tag','SCMExportPairedOpacity','Callback',@chooseOpacityPair);
+setappdata(fig,'FUSIExportPairedOpacity',@exportOpacityPair);
 set(fig, 'DefaultUicontrolFontName', 'Arial');
 % Keep the launch image on the figure, outside the mutable underlay workspace.
 % A callback therefore does not depend on newly introduced closure variables.
@@ -438,7 +446,7 @@ hOV = imagesc(ax, zeros(nY, nX));
 set(hOV, 'AlphaData', zeros(nY, nX),'Tag','SCM_OverlayImage');
 
 cmapNames = { ...
-    'blackbdy_iso', ...
+    'blackbdy_iso', 'blackbdy_warm', ...
     'winter_brain_fsl', ...
     'signed_blackbdy_winter', ...
     'hot', 'parula', 'turbo', 'jet', 'gray', 'bone', 'copper', 'pink', ...
@@ -1345,6 +1353,7 @@ function overlayScanChanged(~,~)
             anchor.revision=state.underlayRevision;state.retainedUnderlay=anchor;
         else,state.retainedUnderlay=[];end
         fileLabel=target.label;spatial=scmSpatialCalibration(par);isVolMode=false;
+        fusiNativeLateralityMenu(fig,target,nZ);
         set(ebBase,'String',sprintf('%.9g-%.9g',b.start,b.end),'Enable','on');set(lblBase,'String','Baseline window (s)');
         if fusiBaselineReference('isExternal',b),set(ebBase,'Enable','off');set(lblBase,'String','Source baseline (s)');end
         set(btnBaselineSource,'TooltipString',fusiBaselineReference('label',b));
@@ -2033,7 +2042,7 @@ function updateView(~,~)
     caxis(ax, state.cax);
 end
 
-function [dispMap, alpha] = buildDisplayedOverlay(rawMap, localMask)
+function [dispMap, alpha] = buildDisplayedOverlay(rawMap, localMask, ramp)
     rawMap = double(rawMap);
     localMask = SCM_localMaskToMapSize_20260504(localMask, rawMap);
 
@@ -2055,7 +2064,9 @@ function [dispMap, alpha] = buildDisplayedOverlay(rawMap, localMask)
     end
     baseMask = double(localMask);
     thrMask = double((abs(rawMap) >= thr) & showMask) .* baseMask;
-    if ~state.alphaModOn
+    if nargin>=3
+        mMin=ramp(1);mMax=ramp(2);
+    elseif ~state.alphaModOn
         alpha = (a/100) .* thrMask;
         return;
     end
@@ -4564,6 +4575,11 @@ function exportROIsCB(~,~,pairIds,selectedIds)
             fprintf(fid, '# TR_sec: %.12g\n', exportTR);
             fprintf(fid, '# nY nX nZ nT: %d %d %d %d\n', nY,nX,nZ,numel(exportTime));
             fprintf(fid, '# TraceSourceScan: %s\n# TraceTimeConvention: Seconds within the source recording, starting at zero.\n',exportFileLabel);
+            if nZ>1
+                side=getappdata(fig,'FUSINativeColumnOneSide');
+                if ~strcmp(exportFileLabel,fileLabel),side='unverified';end
+                fprintf(fid,'# NativeColumnOneAnatomicalSide: %s\n',side);
+            end
             fprintf(fid, '# ROI_SET_ID: %d\n', setId);
             fprintf(fid, '# ROI_LABEL: %s\n', exportLabel);
             fprintf(fid, '# ROI_D_INDEX: %d\n', dIdx);
@@ -4720,6 +4736,73 @@ end
 function releaseSingleScmExportLock()
     state.singleScmExportBusy = false;
     state.lastSingleScmExportStampSec = now * 86400;
+end
+
+function alphas=exportOpacityPair(file,ramps)
+    validateattributes(ramps,{'numeric'},{'size',[2 2],'real','finite','nonnegative'});
+    assert(all(ramps(:,2)>ramps(:,1)),'Each opacity range must be increasing.');
+    if isempty(state.lastSignedMap),error('deConfUSIon:OpacityMap','Calculate a signal-change map first.');end
+    mask=getMaskForCurrentSlice();
+    pair=figure('Visible','off','Color','w','Units','centimeters','Position',[1 1 18 8]);
+    cleanup=onCleanup(@()close(pair));layout=tiledlayout(pair,1,2,'Padding','compact','TileSpacing','compact');
+    alphas=cell(1,2);overlays=findall(ax,'-property','Tag');
+    keep=arrayfun(@(h)isappdata(h,'SCMROIId'),overlays);
+    for j=1:2
+        dest=nexttile(layout);hold(dest,'on');copyobj(hBG,dest);
+        [values,alphas{j}]=buildDisplayedOverlay(state.lastSignedMap,mask,ramps(j,:));
+        layer=copyobj(hOV,dest);set(layer,'CData',values,'AlphaData',alphas{j});
+        if any(keep),copyobj(overlays(keep),dest);end
+        set(dest,'Color',ax.Color,'XLim',ax.XLim,'YLim',ax.YLim,'XDir',ax.XDir,'YDir',ax.YDir, ...
+            'DataAspectRatio',ax.DataAspectRatio,'CLim',ax.CLim,'XTick',[],'YTick',[],'Visible','off');
+        colormap(dest,colormap(ax));title(dest,sprintf('Opacity ramp  %g–%g%%',ramps(j,:)), ...
+            'FontName','Arial','FontSize',11,'Color',[.12 .18 .22],'Visible','on');
+    end
+    cb=colorbar(dest,'southoutside');cb.Layout.Tile='south';cb.Label.String='Displayed signal change (%)';
+    exportgraphics(pair,file,'Resolution',400,'BackgroundColor','white');
+end
+
+function chooseOpacityPair(~,~)
+    answer=inputdlg({'First opacity ramp (lower and upper, %)','Second opacity ramp (lower and upper, %)'}, ...
+        'Compare two opacity settings',[1 50],{'0 3','3 10'});
+    if isempty(answer),return;end
+    [file,folder]=uiputfile('*.png','Export paired opacity maps','scm_opacity_comparison.png');
+    if isequal(file,0),return;end
+    try
+        first=sscanf(strrep(answer{1},',',' '),'%f');second=sscanf(strrep(answer{2},',',' '),'%f');
+        exportOpacityPair(fullfile(folder,file),[first(:)';second(:)']);
+    catch err,errordlg(err.message,'Opacity comparison');end
+end
+
+function result=exportEventResponses(file,onsets,duration,window,baseline,step)
+    if nargin<6,step=[];end
+    saved=findall(axTC,'Type','line','Tag','SCM_SavedROI');
+    if isempty(saved),error('deConfUSIon:EventROIs','Add at least one saved ROI to the time course.');end
+    [~,order]=sort(arrayfun(@(h)getappdata(h,'SCMROIId'),saved));saved=saved(order);
+    time=60*double(saved(1).XData(:));values=nan(numel(time),numel(saved));names=cell(1,numel(saved));
+    selections=getappdata(fig,'AutomaticROISelections');
+    for j=1:numel(saved)
+        if ~isequaln(time,60*double(saved(j).XData(:))),error('deConfUSIon:EventROIs','Select ROIs on the same recording clock.');end
+        id=getappdata(saved(j),'SCMROIId');names{j}=sprintf('ROI %d',id);
+        for k=1:numel(selections)
+            item=selections{k};
+            if isfield(item,'roiId') && item.roiId==id && isfield(item,'role'),names{j}=char(item.role);break;end
+        end
+        values(:,j)=double(saved(j).YData(:));
+    end
+    result=fusiExportEventResponsePNG(file,time,values,onsets,duration,names,window,baseline,step);
+end
+
+function chooseEventResponses(~,~)
+    if isempty(findall(axTC,'Tag','SCM_SavedROI')),errordlg('Add at least one saved ROI first.','Event-aligned responses');return;end
+    answer=inputdlg({'Event onsets in seconds on the displayed time axis (comma or space separated)', ...
+        'Stimulation duration (s)','Plot window around onset (s)','Local baseline window (s)'}, ...
+        'Event-aligned ROI responses',[1 72],{'','40','-10 55','-10 0'});
+    if isempty(answer),return;end
+    parse=@(s)str2double(regexp(strtrim(s),'[,;\s]+','split'));
+    [file,folder]=uiputfile('*.png','Export event-aligned ROI responses','roi_event_responses.png');
+    if isequal(file,0),return;end
+    try,exportEventResponses(fullfile(folder,file),parse(answer{1}),parse(answer{2}),parse(answer{3}),parse(answer{4}),[]);
+    catch err,errordlg(err.message,'Event-aligned responses');end
 end
 
 function exportTimecoursePngCB(~,~)
@@ -7830,6 +7913,7 @@ function cm = getCmap(name, n)
     if nargin < 2, n = 256; end
     if exist('isstring','builtin') && isstring(name), name = char(name); end
     name = lower(strtrim(char(name)));
+    if strcmp(name,'blackbdy_warm'),cm=blackbdy_warm(n);return;end
     if strcmp(name,'blackbdy_iso')
         if exist('blackbdy_iso','file'), cm = blackbdy_iso(n); else, cm = hot(n); end
         return;

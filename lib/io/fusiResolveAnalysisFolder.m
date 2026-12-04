@@ -23,6 +23,17 @@ if ~strcmpi(expected,legacy)&&~hasDatasets(expected)&&hasDatasets(legacy)
 end
 P=struct('rawRoot',rawRoot,'analysedRoot',analysisRoot,'datasetName',name, ...
     'expectedFolder',expected,'datasetFolder',selected,'usedLegacyFolder',~strcmpi(selected,expected));
+% Existing analysed folders always win. New BIDS imports keep working MAT
+% results outside the source dataset; exporting BIDS is an explicit action.
+b=fusiBidsPath(rawFile);
+if ~isempty(b)&&~hasDatasets(selected)
+    [parent,leaf]=fileparts(b.root);analysisRoot=fullfile(parent,[leaf '_deConfUSIon']);
+    relative=['sub-' b.entities.sub];
+    if isfield(b.entities,'ses'),relative=fullfile(relative,['ses-' b.entities.ses]);end
+    expected=fullfile(analysisRoot,relative,name);
+    P=struct('rawRoot',b.root,'analysedRoot',analysisRoot,'datasetName',name, ...
+        'expectedFolder',expected,'datasetFolder',expected,'usedLegacyFolder',false);
+end
 end
 function yes=hasDatasets(folder)
 yes=false;if ~isfolder(folder),return;end

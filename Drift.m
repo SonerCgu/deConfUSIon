@@ -16,6 +16,10 @@ switch lower(char(action))
         [varargout{1:nargout}]=deConfUSIon_build_compcor_regressors(varargin{:});
     case 'cca'
         [varargout{1:nargout}]=deConfUSIon_spatial_cca_simple(varargin{:});
+    case 'taskglm'
+        [varargout{1:nargout}]=fusiGLM(varargin{:});
+    case 'taskdialog'
+        [varargout{1:nargout}]=fusiGLMDialog(varargin{:});
     otherwise
         error('deConfUSIon:DriftAction','Unknown Drift action: %s',char(action));
 end

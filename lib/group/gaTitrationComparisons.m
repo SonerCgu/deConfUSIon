@@ -11,8 +11,8 @@ if ~isnumeric(alpha)||~isscalar(alpha)||~isfinite(alpha)||alpha<=0||alpha>=1
     error('GroupAnalysis:TitrationAlpha','Alpha must be between 0 and 1.');
 end
 correction=char(readField(S,'titrationCorrection','None'));
-options={'Holm','Bonferroni','None'};hit=find(strcmpi(correction,options),1);
-if isempty(hit),error('GroupAnalysis:TitrationCorrection','Choose Holm, Bonferroni or None.');end
+options={'Holm','Bonferroni','None','Benjamini-Hochberg FDR'};hit=find(strcmpi(correction,options),1);
+if isempty(hit),error('GroupAnalysis:TitrationCorrection','Choose Holm, Bonferroni, Benjamini-Hochberg FDR or None.');end
 correction=options{hit};
 selected=readField(S,'titrationComparisons',struct([]));
 if ~isstruct(selected),error('GroupAnalysis:TitrationComparisons','Comparisons must be a structure array.');end
@@ -28,7 +28,7 @@ for i=1:numel(comparisons)
 end
 result=struct('comparisons',comparisons,'correction',correction, ...
     'familySize',numel(selected),'nComputed',sum(isfinite(raw)),'alpha',alpha, ...
-    'confidenceLevel',1-alpha,'effectDirection','Mean(left) minus mean(right)', ...
+    'confidenceLevel',1-alpha,'effectDirection','Left minus right; mean difference for t-tests, descriptive median difference for rank tests', ...
     'ciNote','Nominal pointwise confidence intervals; not adjusted for multiple comparisons.', ...
     'familyNote','All selected comparisons define the correction family, including unavailable tests.');
 end
@@ -50,8 +50,8 @@ out.leftLabel=char(D.categories(left).label);out.rightLabel=char(D.categories(ri
 if strcmp(out.leftKey,out.rightKey)
     out.status='same category';out.warning='Select two different categories.';return;
 end
-tests={'Paired t-test','Welch t-test','Student t-test'};hit=find(strcmpi(out.test,tests),1);
-if isempty(hit),out.status='invalid test';out.warning='Choose Paired t-test, Welch t-test or Student t-test.';return;end
+tests={'Paired t-test','Welch t-test','Student t-test','Mann-Whitney U','Wilcoxon signed-rank'};hit=find(strcmpi(out.test,tests),1);
+if isempty(hit),out.status='invalid test';out.warning='Choose a listed t-test or rank test.';return;end
 out.test=tests{hit};
 if ~any(strcmp(out.tail,{'both','right','left'}))
     out.status='invalid tail';out.warning='Choose both, right or left for the test tail.';return;
@@ -79,7 +79,7 @@ if ~isempty(L.nonfiniteIDs)||~isempty(R.nonfiniteIDs)
 end
 [shared,rightIndex]=ismember(L.keys,R.keys);
 out.overlappingIDs=L.ids(shared);
-if strcmp(out.test,'Paired t-test')
+if any(strcmp(out.test,{'Paired t-test','Wilcoxon signed-rank'}))
     out.unmatchedLeftIDs=L.ids(~shared);out.unmatchedRightIDs=R.ids(~ismember(R.keys,L.keys));
     out.unmatchedIDs=[out.unmatchedLeftIDs;out.unmatchedRightIDs];
     out.leftAnimalIDs=L.ids(shared);out.rightAnimalIDs=R.ids(rightIndex(shared));
@@ -103,6 +103,21 @@ if out.nLeft<2||out.nRight<2
     if strcmp(out.test,'Paired t-test'),message='At least two matched finite animal pairs are required.';
     else,message='At least two finite independent animals per category are required.';end
     out.warning=addWarning(out.warning,message);return;
+end
+if any(strcmp(out.test,{'Mann-Whitney U','Wilcoxon signed-rank'}))
+    out.ci=[NaN NaN];out.effect=median(a)-median(b);
+    try
+        if strcmp(out.test,'Mann-Whitney U')
+            assert(exist('ranksum','file')==2,'GroupAnalysis:StatsToolbox','Rank tests require Statistics and Machine Learning Toolbox.');
+            out.pRaw=ranksum(a,b,'tail',out.tail,'alpha',alpha);
+        else
+            assert(exist('signrank','file')==2,'GroupAnalysis:StatsToolbox','Rank tests require Statistics and Machine Learning Toolbox.');
+            assert(any(a-b~=0),'GroupAnalysis:StatsVariance','All paired differences are zero; signed-rank inference is undefined.');
+            out.effect=median(a-b);out.pRaw=signrank(a-b,0,'tail',out.tail,'alpha',alpha);
+        end
+        out.status='ok';out.warning=addWarning(out.warning,'Rank test: effect is a descriptive median difference; no confidence interval is supplied.');
+    catch ME,out.status='rank test unavailable';out.warning=addWarning(out.warning,ME.message);end
+    return;
 end
 if strcmp(out.test,'Paired t-test')
     differences=a-b;out.effect=mean(differences);out.df=numel(differences)-1;
@@ -166,16 +181,7 @@ end
 end
 
 function adjusted=adjustP(raw,method,familySize)
-adjusted=nan(size(raw));finite=isfinite(raw);
-if strcmp(method,'None'),adjusted(finite)=raw(finite);return;end
-if strcmp(method,'Bonferroni'),adjusted(finite)=min(1,raw(finite)*familySize);return;end
-% Unavailable selected tests are conservatively represented by p=1 when
-% determining ranks, then restored to NaN in the reported adjusted values.
-p=raw;p(~finite)=1;[ordered,index]=sort(p);running=0;
-for rank=1:numel(index)
-    running=max(running,(familySize-rank+1)*ordered(rank));
-    if finite(index(rank)),adjusted(index(rank))=min(1,running);end
-end
+assert(numel(raw)==familySize);adjusted=gaStatsAdjustP(raw,method);
 end
 
 function p=tCDF(t,df)

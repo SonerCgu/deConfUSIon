@@ -1,6 +1,10 @@
 function gaDrawROISignificance(ax,R,S,color)
 % One label above a bracket, with a pixel-sized gap and reserved headroom.
 delete(findall(ax,'Tag','GA_ROI_PLabel'));delete(findall(ax,'Tag','GA_ROI_PBracket'));
+if isappdata(ax,'GA_ROI_PValueSource'),rmappdata(ax,'GA_ROI_PValueSource');end
+if isfield(R,'stats')&&isfield(R.stats,'roiPreviewSource')&&strcmp(R.stats.roiPreviewSource,'Paired model')
+    gaPairedModelPreview('draw',ax,R,S,color);return;
+end
 if ~isfield(R,'stats')||~isfield(R.stats,'p')||~isscalar(R.stats.p),return;end
 if ~isfinite(R.stats.p),return;end
 p=R.stats.p;if p<0||p>1,return;end

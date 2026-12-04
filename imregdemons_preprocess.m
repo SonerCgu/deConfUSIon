@@ -35,8 +35,8 @@ if ~isfield(opts,'nsub')
 end
 
 nsub = opts.nsub;
-if ~isscalar(nsub) || nsub < 2 || isnan(nsub)
-    error('opts.nsub must be an integer >= 2');
+if ~isscalar(nsub) || ~isfinite(nsub) || nsub < 1 || nsub~=round(nsub)
+    error('imregdemons:BlockSize','opts.nsub must be a finite integer >= 1. Use 1 for registration without temporal reduction.');
 end
 nsub = round(nsub);
 

@@ -755,6 +755,13 @@ if isfield(st,'groupNames')&&isfield(st,'n')&&isfield(st,'nMissing')
     end
 end
 if isfield(st,'pairing'),C(end+1,:)={'Complete pairs',st.pairing.nPairs};end
+if isfield(st,'roiPreviewSource')
+    C(end+1,:)={'Plot p-value source',st.roiPreviewSource};
+    if isfield(st,'formula'),C(end+1,:)={'Model formula',st.formula};end
+    if isfield(st,'nAnimals'),C(end+1,:)={'Independent animals',st.nAnimals};end
+    if isfield(st,'nPairs'),C(end+1,:)={'Included injection pairs',st.nPairs};end
+    if isfield(st,'plotDescription'),C(end+1,:)={'Plot interpretation',st.plotDescription};end
+end
 if isfield(R,'metricSettings')&&isfield(R.metricSettings,'selection')
     C(end+1,:)={'Endpoint selection',R.metricSettings.selection};
 end
@@ -2161,6 +2168,29 @@ if strcmpi(testType,'None')
     return;
 end
 
+catalog=gaStatsCatalog();extra={'welchanova','ranksum','signedrank','signedrank1','kruskal','rm1','friedman'};
+method=find(strcmp({catalog.quickLabel},testType)&ismember({catalog.id},extra),1);
+if ~isempty(method)
+    assert(nargin>=4&&~isempty(subjTable),'GroupAnalysis:StatsRows','This test requires subject rows with Animal IDs.');
+    input=gaStatsInput(metricVals,subjTable);
+    % Quick tests compare the displayed Group column. Condition is row
+    % metadata here; only the explicit factor-model window assigns factor B.
+    input.Condition=input.FactorB;
+    input.FactorB(:)="(unused)";
+    options=struct('Method',catalog(method).id,'Alpha',S.alpha,'Tail',gaPrevField(S,'testTail','both'));
+    ordering=S;if ~isfield(ordering,'colorMode'),ordering.colorMode='Auto';end
+    options.LevelOrderA=sortGroupNamesStableGA(uniqueStable(grpCol),ordering);
+    if strcmp(catalog(method).design,'paired'),options.MatchBy='PairID';end
+    stats=gaStatsEngine(input,options);stats.type=testType;
+    stats.factorDefinition='Quick test: Group is the tested factor; Condition is metadata, not adjusted for.';
+    conditions=unique(lower(input.Condition(~ismissing(input.Condition)&strlength(input.Condition)>0)));
+    if numel(conditions)>1
+        stats.warnings{end+1}=['Quick test compares Group only. Multiple Condition labels are present; ' ...
+            'use Factor / dose model to test or adjust for condition/dose effects.'];
+    end
+    return;
+end
+
 gNames = uniqueStable(grpCol);
 gNames = sortGroupNamesStableGA(gNames, S);
 stats.groupNames=gNames;stats.n=zeros(1,numel(gNames));stats.nMissing=stats.n;
@@ -2177,6 +2207,14 @@ if strcmpi(testType,'One-sample t-test (vs 0)') && numel(gNames)~=1
 end
 if nargin>=4 && ~isempty(subjTable)
     assert(size(subjTable,1)==numel(metricVals),'GroupAnalysis:StatsRows','Subject rows and metric values must match.');
+    if ~isPaired
+        animal=cell(size(metricVals));for i=1:numel(animal),animal{i}=lower(strtrimSafe(subjTable{i,2}));end
+        animal=animal(isfinite(metricVals)&~cellfun(@isempty,animal));
+        if numel(unique(animal))<numel(animal)
+            stats.warnings{end+1}=['Repeated Animal IDs: this quick test treats rows as independent. ' ...
+                'Use Factor / dose model to average within animal/cell or select a paired/repeated design.'];
+        end
+    end
 end
 effectSE=NaN;
 
@@ -2275,6 +2313,7 @@ a='first group';b='second group';
 if ~isempty(names),a=names{1};end
 if numel(names)>=2,b=names{2};end
 if strcmpi(S.testType,'One-sample t-test (vs 0)'),a=[a ' mean'];b='0';end
+if strcmpi(S.testType,'Wilcoxon signed-rank (vs 0)'),a=[a ' response'];b='0';end
 choices={['Two-tailed: ' a ' ~= ' b],['One-tailed: ' a ' > ' b],['One-tailed: ' a ' < ' b]};
 end
 
@@ -2609,7 +2648,7 @@ if ~any(isfinite(metricVals))
 end
 
 statsSettings=S;
-if strcmpi(gaPrevField(S,'previewBottomView','Groups'),'Titration')
+if strcmpi(gaPrevField(S,'previewBottomView','Groups'),'Titration') || gaPairedModelPreview('selected',S)
     statsSettings.testType='None';
 end
 stats = computeStats(metricVals, grpCol, statsSettings, subjActive);
@@ -2675,6 +2714,7 @@ R.displaySettings=struct('errorBand',gaPrevField(S,'tc_errorBand','SEM'), ...
 R.plotTop = S.plotTop;
 R.plotBot = S.plotBot;
 R.showSEM = S.tc_showSEM;
+R=gaPairedModelPreview('resolve',R,S);
 end
 
 
@@ -3305,19 +3345,20 @@ function gaPrevTop(ax,R,S,styleName)
 hold(ax,'on');
 t = double(R.tMin(:)');
 [allY,lineHs,leg]=drawROITimecourseCurves(ax,R,S,[],2.4,gaPrevField(S,'displaySemAlpha',0.25));
-xlabel(ax,'Time (min)','Color',fg,'FontWeight','bold');
+xlabel(ax,['Time (' gaTimeUnits('label',[],gaPrevField(S,'roiTimeUnit','min')) ')'],'Color',fg,'FontWeight','bold');
 if isfield(R,'unitsPercent') && R.unitsPercent, ylabel(ax,'% signal change','Color',fg,'FontWeight','bold'); else, ylabel(ax,'Signal','Color',fg,'FontWeight','bold'); end
 title(ax,'','Color',fg,'FontWeight','bold');
 px=gaPrevField(S,'plotX',struct('auto',true));
 if isfield(px,'auto') && ~px.auto && isfield(px,'xmin') && isfield(px,'xmax') && ...
         isfinite(px.xmin) && isfinite(px.xmax) && px.xmax>px.xmin
-    xlim(ax,[px.xmin px.xmax]);
+    xlim(ax,gaTimeUnits('fromMinutes',[px.xmin px.xmax],gaPrevField(S,'roiTimeUnit','min')));
 end
-applyTimeTicks(ax,gaPrevField(px,'step',0));
+applyTimeTicks(ax,gaTimeUnits('fromMinutes',gaPrevField(px,'step',0),gaPrevField(S,'roiTimeUnit','min')));
 gaPrevApplyY(ax,allY,gaPrevField(S,'plotTop',struct('auto',true,'forceZero',false,'ymin',0,'ymax',1,'step',0)));
 if gaPrevField(S,'tc_showInjectionBox',true)
     yl = ylim(ax);
     x0 = gaPrevField(S,'tc_injMin0',NaN); x1 = gaPrevField(S,'tc_injMin1',NaN);
+    x0=gaTimeUnits('fromMinutes',x0,gaPrevField(S,'roiTimeUnit','min'));x1=gaTimeUnits('fromMinutes',x1,gaPrevField(S,'roiTimeUnit','min'));
     if isfinite(x0) && isfinite(x1) && x1 > x0
         hp = patch(ax,[x0 x1 x1 x0],[yl(1) yl(1) yl(2) yl(2)],[1 1 0],'FaceAlpha',0.10,'EdgeColor','none','HandleVisibility','off');
         try, uistack(hp,'bottom'); catch, end
@@ -3337,10 +3378,11 @@ vals = double(R.metricVals(:));
 grp = R.subjTable(:,3);
 gNames = R.groupNames;
 allY = vals(:)';
-pointX=nan(size(vals));
+pointX=nan(size(vals)); pointArea=zeros(1,numel(gNames));
 for g=1:numel(gNames)
     ii=find(strcmpi(grp,gNames{g}) & isfinite(vals));
-    pointX(ii)=g+linspace(-.12,.12,numel(ii));
+    [offset,pointArea(g)]=gaSpreadGroupPoints(ax,vals(ii),numel(gNames),55);
+    pointX(ii)=g+offset;
 end
 for g = 1:numel(gNames)
     idx = strcmpi(grp,gNames{g});
@@ -3351,14 +3393,16 @@ for g = 1:numel(gNames)
     col = gaPrevGroupColor(R,gNames{g},g);
     bar(ax,g,mu,0.55,'FaceColor',col,'EdgeColor','none');
     errorbar(ax,g,mu,se,'Color',fg,'LineWidth',1.5,'CapSize',12);
-    xj = g + linspace(-0.12,0.12,numel(v));
-    scatter(ax,xj,v,55,'MarkerFaceColor',col,'MarkerEdgeColor',fg,'LineWidth',0.8);
+    xj=pointX(idx & isfinite(vals));
+    scatter(ax,xj,v,pointArea(g),'MarkerFaceColor',col,'MarkerEdgeColor',fg, ...
+        'LineWidth',min(.8,.12*sqrt(pointArea(g))),'Tag','GA_ROI_Animals');
 end
 if gaPrevField(S,'previewConnectAnimals',false)
     pairStyle=struct('lineWidth',gaPrevField(S,'previewPairLineWidth',1.2),'opacity',gaPrevField(S,'previewPairOpacity',1));
     connectAnimalPoints(ax,R.subjTable,vals,pointX,gNames,fg,gaPrevField(S,'previewPairColor',[]),pairStyle);
 end
 
+xlim(ax,[.4 numel(gNames)+.6]);
 set(ax,'XTick',1:numel(gNames),'XTickLabel',gaPrevDisplayNames(R));
 try, xtickangle(ax,20); catch, end
 ylabel(ax,gaPrevField(R,'metricName','Metric'),'Color',fg,'FontWeight','bold','Interpreter','none');
@@ -3848,6 +3892,7 @@ if ~gaPrevField(S,'tc_showSEM',true), band='None'; end
 showGroups=~strcmpi(view,'Animals only');
 showAnimals=~strcmpi(view,'Group mean');
 t=double(R.tMin(:)');
+unit=gaPrevField(S,'roiTimeUnit','min');displayT=gaTimeUnits('fromMinutes',t,unit);
 if isempty(colors)
     colors=zeros(numel(R.group),3);
     for g=1:numel(R.group), colors(g,:)=gaPrevGroupColor(R,R.group(g).name,g); end
@@ -3869,12 +3914,12 @@ if showGroups
             y=gaPrevSmooth(y,dt,win); e=gaPrevSmooth(e,dt,win);
         end
         if ~strcmpi(band,'None') && numel(e)==numel(y)
-            hp=drawSEM(ax,t,y,e,colors(g,:),shadeAlpha);
+            hp=drawSEM(ax,displayT,y,e,colors(g,:),shadeAlpha);
             if ~isempty(hp)&&isgraphics(hp), set(hp,'Tag',['GroupROI_' upper(band)]); end
             allY=[allY y+e y-e]; %#ok<AGROW>
         end
         label=sprintf('%s (n=%d)',gaPrevDisplayName(R,g),R.group(g).n);
-        handles(end+1)=plot(ax,t,y,'Color',colors(g,:),'LineWidth',lineWidth, ...
+        handles(end+1)=plot(ax,displayT,y,'Color',colors(g,:),'LineWidth',lineWidth, ...
             'DisplayName',label,'Tag','GroupROI_GroupMean');
         labels{end+1}=label; allY=[allY y]; %#ok<AGROW>
     end
@@ -3909,7 +3954,7 @@ if showAnimals && isfield(R,'subjectTimecourses') && isfield(R,'subjectTimeMin')
         info=struct('row',i,'animalKey',key,'roiFile',R.subjTable{i,7}, ...
             'condition',rowCondition, ...
             'metric',R.metricVals(i),'selectedWindowMin',R.selectedPlateauWindowsMin(i,:));
-        handles(end+1)=plot(ax,ti,yi,'Color',col,'LineWidth',max(1,.55*lineWidth), ...
+        handles(end+1)=plot(ax,gaTimeUnits('fromMinutes',ti,unit),yi,'Color',col,'LineWidth',max(1,.55*lineWidth), ...
             'LineStyle',styles{1+mod(g-1,numel(styles))},'DisplayName',label, ...
             'Tag','GroupROI_AnimalTrace','UserData',info);
         labels{end+1}=label; allY=[allY yi]; %#ok<AGROW>

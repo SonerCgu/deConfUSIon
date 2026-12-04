@@ -6,7 +6,7 @@ legend(ax,'off');
 % explicitly so changing display preferences cannot retain old error bars.
 for tag={'GA_TitrationAnimals','GA_TitrationMean','GA_TitrationError', ...
         'GA_TitrationPair','GA_TitrationAnimalLabel','GA_TitrationBracket', ...
-        'GA_TitrationPValue','GA_TitrationEmpty'}
+        'GA_TitrationPValue','GA_TitrationEmpty','GA_ROI_PLabel','GA_ROI_PBracket'}
     delete(findall(ax,'Tag',tag{1}));
 end
 D=gaTitration('summarize',R,S);setappdata(ax,'GA_TitrationResult',D);
@@ -102,7 +102,12 @@ if ~isempty(means)&&setting(S,'titrationShowLegend',true)
 end
 title(ax,'');
 top=0;if ~isempty(allY),top=max(allY);else,limits=ylim(ax);top=mean(limits);end
-gaTitrationBrackets('draw',ax,D,S,centres,top,fg);hold(ax,'off');
+if gaPairedModelPreview('selected',S)
+    gaDrawROISignificance(ax,R,S,fg);
+else
+    gaTitrationBrackets('draw',ax,D,S,centres,top,fg);
+end
+hold(ax,'off');
 end
 
 function out=setting(S,name,fallback)

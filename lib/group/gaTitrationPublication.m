@@ -17,9 +17,14 @@ end
 
 function ax=renderPaper(parent,R,S,options)
 if nargin<4,options=struct();end
+if gaPairedModelPreview('selected',S)
+    % Reuse the measured, multiline reference-label band from group figures.
+    ax=gaGroupPublication('render',parent,@(axesHandle,theme)renderModel(axesHandle,R,S,options,theme),options);return;
+end
 if ~isgraphics(parent)||~any(strcmp(get(parent,'Type'),{'figure','uipanel'}))
     error('GroupAnalysis:TitrationPublicationParent','A figure or panel is needed for the publication preview.');
 end
+
 presets=paperPresets();index=setting(options,'preset',1);
 if ischar(index)||isstring(index),index=find(strcmpi({presets.name},char(index)),1);end
 if ~isnumeric(index)||~isscalar(index)||~isfinite(index)||index<1||index>numel(presets)||index~=fix(index)
@@ -125,4 +130,12 @@ end
 
 function deleteIfUnfinished(canvas)
 if isgraphics(canvas)&&~isappdata(canvas,'GA_TitrationPaperComplete'),delete(canvas);end
+end
+
+function renderModel(ax,R,S,options,theme)
+fg=[0 0 0];bg=[1 1 1];if strcmpi(theme,'Dark'),fg=[1 1 1];bg=[0 0 0];end
+set(ax,'Color',bg);plotSettings=S;
+if isfield(options,'showLegend'),plotSettings.titrationShowLegend=logical(options.showLegend);end
+gaTitration('plot',ax,R,plotSettings,fg,setting(options,'colA',[0 .447 .741]), ...
+ setting(options,'colB',[.6 .6 .6]),logical(setting(options,'showAnimalLabels',false)));
 end

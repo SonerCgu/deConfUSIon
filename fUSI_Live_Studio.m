@@ -5,6 +5,9 @@ function fig = fUSI_Live_Studio(I, TR, metadata, datasetName)
 % ASCII-safe.
 
 deConfUSIon_setup();
+if nargin < 3 || isempty(metadata)
+    metadata = struct();
+end
 if nargin < 4
     datasetName = 'Active Dataset';
 end
@@ -148,6 +151,7 @@ fig = figure('Name',['fUSI Viewer v8 - ' systemType], ...
     'DefaultUicontrolFontSize',11, ...
     'DefaultAxesFontName','Helvetica', ...
     'DefaultAxesFontSize',11);
+fusiNativeLateralityMenu(fig,metadata,Nz);
 % HUMoR_FORCE_FULLSCREEN_PATCH31
 try, deConfUSIon_utils('deConfUSIon_force_fullscreen_fig',fig); catch, end
 

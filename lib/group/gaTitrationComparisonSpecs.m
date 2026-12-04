@@ -6,7 +6,7 @@ function specs=gaTitrationComparisonSpecs(D,S)
 categories=readField(D,'categories',struct([]));
 saved=readField(S,'titrationComparisons',struct([]));
 if ~isstruct(saved),saved=struct([]);end
-tests={'Paired t-test','Welch t-test','Student t-test'};tails={'both','right','left'};
+tests={'Paired t-test','Welch t-test','Student t-test','Mann-Whitney U','Wilcoxon signed-rank'};tails={'both','right','left'};
 specs=struct('left',{},'right',{},'test',{},'tail',{},'show',{});
 for i=1:numel(categories)-1
     for j=i+1:numel(categories)

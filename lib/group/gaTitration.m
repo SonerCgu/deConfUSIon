@@ -134,11 +134,17 @@ C=gaTitrationCategories(R,S);names=fieldnames(C);
 for i=1:numel(names),D.(names{i})=C.(names{i});end
 testSettings=S;testSettings.alpha=field(S,'titrationAlpha',field(S,'alpha',.05));
 testSettings.titrationComparisons=gaTitrationComparisonSpecs(D,S);
+if gaPairedModelPreview('selected',S)
+    % A fitted reference contrast is not a pairwise test of pooled dose dots.
+    testSettings.titrationComparisons=struct('leftKey',{},'rightKey',{},'show',{},'test',{},'tail',{});
+    D.inference='Fitted paired-model reference contrast; dose dots are descriptive raw animal summaries.';
+end
 D.comparisonResults=gaTitrationComparisons(D,testSettings);
 displayMode=field(S,'titrationPDisplay','Both');if strcmpi(displayMode,'p-values'),displayMode='Both';end
 D.comparisonSettings=struct('specifications',testSettings.titrationComparisons, ...
     'alpha',testSettings.alpha,'correction',field(S,'titrationCorrection','None'), ...
     'display',displayMode,'show',field(S,'titrationShowP',true));
+if gaPairedModelPreview('selected',S),D.comparisonSettings.show=false;end
 end
 
 function [rows,animals,summary]=sheets(R,S)

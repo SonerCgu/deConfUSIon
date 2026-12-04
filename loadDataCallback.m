@@ -28,6 +28,7 @@ try
     end
     [probeType,defaultTR] = localDetectProbe(data,meta);
     chosenTR = defaultTR;
+    data=fusiBidsConfirmTiming(data,chosenTR);
     data.TR = chosenTR;
     data.nVols = size(data.I,ndims(data.I));
     data.TotalTimeSec = data.nVols * data.TR;
@@ -60,6 +61,7 @@ try
     data.totalTime = data.TotalTimeSec;
     data.totalTimeMin = data.TotalTimeMin;
 
+    data=fusiBidsConfirmTiming(data,chosenTR);
     localMkdir(datasetFolder);
     qcFolder = fullfile(datasetFolder,'QC');
     preFolder = fullfile(datasetFolder,'Preprocessing');
@@ -272,6 +274,9 @@ end
 function [probeType,defaultTR] = localDetectProbe(data,meta)
 probeType = '2D Probe';
 defaultTR = 0.320;
+if isfield(data,'bids')&&isstruct(data.bids)&&isfield(data.bids,'specification')
+    probeType=fusiBidsProbeLabel(data);defaultTR=data.TR;return;
+end
 if isstruct(meta) && isfield(meta,'rawMetadata') && isfield(meta.rawMetadata,'nifti')
     probeType='fMRI (NIfTI)'; defaultTR=data.TR; return;
 end

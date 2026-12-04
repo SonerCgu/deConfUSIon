@@ -230,7 +230,6 @@ S.showOverlay = true;
 S.overlayAlpha = 0.28;
 
 S.smoothSize = 8;
-S.autoMaskShape = [1+2*double(nZ==1), 2]; % rectangle/ellipse/anatomical, per target
 % A small default keeps a new editor usable on both 2-D and 54-slice matrix
 % probes. The user can enlarge it with the slider when outlining broad areas.
 S.brushR = max(4, min(12, round(min(nY,nX)/12)));
@@ -663,18 +662,15 @@ h.btnSmooth = makeButton(pTools,[0.51 0.40 0.22 0.10],'Smooth',C.grayBtn,'w',@on
 set(h.btnSmooth,'Tag','MaskSmooth');
 h.btnClearSlice = makeButton(pTools,[0.75 0.40 0.22 0.10],'Clr Slice',C.grayBtn,'w',@onClearSlice);
 
-h.btnClearMask = makeButton(pTools,[0.03 0.27 0.94 0.10],'Clear Active Mask',C.red,'w',@onClearMask);
+h.btnClearMask = makeButton(pTools,[0.03 0.27 0.45 0.10],'Clear mask',C.red,'w',@onClearMask);
+h.btnOutline = makeButton(pTools,[0.52 0.27 0.45 0.10],'Refine outline',C.blue,'w',@onDrawOutline);
+set(h.btnOutline,'Tag','MaskDrawOutline','TooltipString','Drag the active or Doppler-derived outline to refine it, or draw freehand.');
 
-h.popAutoMaskShape = uicontrol('Style','popupmenu','Parent',pTools,'Units','normalized', ...
-    'Position',[0.03 0.15 0.94 0.09], ...
-    'String',{'Auto: Rectangular (3D probe)','Auto: Ellipse (rounded)','Auto: Anatomical (intensity)'}, ...
-    'Value',S.autoMaskShape(1),'BackgroundColor',C.panel2,'ForegroundColor','w', ...
-    'FontName',UI.fontName,'FontSize',11,'Tag','MaskAutoShape', ...
-    'Callback',@onAutoShapeChange, ...
-    'TooltipString','Rectangle or ellipse: adjustable geometry includes weak signal inside. Anatomical: follow the Doppler envelope. Shape is remembered separately for underlay and overlay.');
-h.btnAutoMask  = makeButton(pTools,[0.03 0.01 0.45 0.11],'AUTO MASK',C.blue,'w',@onAutoMask);
-set(h.btnAutoMask,'Tag','MaskAutoMask','TooltipString','Propose a mask using the selected auto shape. Rectangle and ellipse preview editable bounds before applying; save with SAVE UNDERLAY / OVERLAY / BOTH.');
-h.btnCopyToAll = makeButton(pTools,[0.52 0.01 0.45 0.11],'Slice -> All',C.grayBtn,'w',@onCopySliceToAll);
+h.btnAutoMask = makeButton(pTools,[0.03 0.06 0.45 0.17],'AUTO MASK',C.blue,'w',@onAutoMask);
+set(h.btnAutoMask,'Tag','MaskAutoMask','TooltipString','Preview an adjustable rectangle for the underlay or ellipse for the overlay.');
+h.btnBrainOutline = makeButton(pTools,[0.51 0.06 0.24 0.17],'Brain outline',C.blue,'w',@onAdaptiveAutoMask);
+set(h.btnBrainOutline,'Tag','MaskBrainOutline','TooltipString','Fit a brain outline using local Doppler contrast.');
+h.btnCopyToAll = makeButton(pTools,[0.77 0.06 0.20 0.17],'Slice -> All',C.grayBtn,'w',@onCopySliceToAll);
 if nZ <= 1
     set(h.btnCopyToAll,'Enable','off');
 end
@@ -1006,7 +1002,6 @@ uiwait(fig);
     end
 
     function updateTargetUI()
-        set(h.popAutoMaskShape,'Value',S.autoMaskShape(S.editTarget));
         if S.editTarget == 1
             set(h.btnTargetBrain,'BackgroundColor',C.brain,'ForegroundColor','w');
             set(h.btnTargetOverlay,'BackgroundColor',C.grayBtn,'ForegroundColor',C.text);
@@ -1413,8 +1408,31 @@ end
         renderNow();
     end
 
-    function onAutoShapeChange(src,~)
-        S.autoMaskShape(S.editTarget)=get(src,'Value');
+    function onDrawOutline(~,~)
+        stopPainting();
+        if S.editTarget==1
+            initial=brainMaskVol;target='brain / underlay';restriction=[];
+        else
+            initial=overlayMaskVol;target='signal / overlay';restriction=[];
+            if any(brainMaskVol(:)),restriction=brainMaskVol;end
+        end
+        raw=maskAnatomy();
+        guideSeed=initial;
+        if ~any(any(guideSeed(:,:,S.z)))
+            seed=maskDopplerSeed(raw,.4);
+            guideSeed(:,:,S.z)=refinedPlane(raw(:,:,S.z),seed(:,:,S.z));
+        end
+        opt=struct('slice',S.z,'target',target,'flipUD',S.flipUD_display, ...
+            'aspect',get(ax,'DataAspectRatio'),'hasRestriction',~isempty(restriction));
+        selected=fusiDrawnMaskDialog(raw,guideSeed,opt);
+        if isempty(selected),updateStatus('Outline cancelled; masks unchanged.');return;end
+        if ~selected.restricted,restriction=[];end
+        opt=struct('initialMask',initial,'restriction',restriction,'mode',selected.mode);
+        [candidate,report]=fusiDrawnMaskVolume([nY nX nZ],selected.verticesXY,selected.slices,opt);
+        if S.editTarget==1,brainMaskVol=candidate;else,overlayMaskVol=candidate;end
+        S.drawnMaskProposal=report;
+        updateStatus(sprintf('Applied filled outline to %d slice(s); review each plane before saving.',numel(selected.slices)));
+        renderNow();
     end
 
     function onFillSlice(~,~)
@@ -1479,111 +1497,81 @@ end
     end
 
     function onAutoMask(~,~)
-        if get(h.popAutoMaskShape,'Value')<=2
-            onGeometricAutoMask();
+        onGeometricAutoMask();
+    end
+
+    function raw = maskAnatomy()
+        raw=Ucache.mean;
+        if S.underlayMode==5 && ~isempty(Ucache.external),raw=Ucache.external;end
+        if isempty(raw),raw=Ubase;end
+    end
+
+    function [seed,report] = maskDopplerSeed(raw,sensitivity)
+        if exist('bwconncomp','file')==2
+            calibration=studio;
+            if isfield(studio,'maskSpatialMetadata'),calibration=studio.maskSpatialMetadata;end
+            calibration.scmSizeYXZ=[nY nX nZ];
+            spacing=scmSpatialCalibration(calibration);
+            [seed,report]=fusiAutoMaskVolume3D(raw,sensitivity,spacing.spacingUm,[]);
+            if nZ>1 || any(seed(:)),return;end
+        end
+        seed=false(nY,nX,nZ);
+        valid=false(1,nZ);
+        for z=1:nZ
+            plane=raw(:,:,z);
+            values=plane(isfinite(plane));
+            if isempty(values) || max(values)<=min(values),continue;end
+            seed(:,:,z)=fillHolesAllSafe(deConfUSIon_auto_mask_slice(autoMaskInput(plane),sensitivity,[])) & isfinite(plane);
+            valid(z)=any(any(seed(:,:,z)));
+        end
+        report=struct('method','Slice Doppler threshold','validSlices',valid);
+    end
+
+    function outline = refinedPlane(plane,seed)
+        outline=seed;
+        if exist('bwdist','file')==2 && exist('imreconstruct','file')==2
+            outline=fusiRefineDopplerOutline(plane,seed);
+        end
+    end
+
+    function onAdaptiveAutoMask(~,~)
+        stopPainting();
+        amRaw=maskAnatomy();
+        amTarget='brain / underlay';
+        amBrain=[];
+        if S.editTarget==2
+            amTarget='overlay / signal';
+            amBrain=brainMaskVol;
+        end
+        amSeed=maskDopplerSeed(amRaw,.4);
+        amOptions=struct('slice',S.z,'flipUD',S.flipUD_display,'aspect',get(ax,'DataAspectRatio'), ...
+            'target',amTarget,'shape','Brain outline','edgeMode',true);
+        amSeedPlane=@(slice)refinedPlane(amRaw(:,:,slice),amSeed(:,:,slice));
+        amResult=fusiAdaptiveMaskDialog(amRaw,amBrain,amSeedPlane,amOptions);
+        if isempty(amResult)
+            updateStatus('Automatic outline cancelled.');
             return;
         end
-        if nZ > 1
-            amScope = questdlg('3D proposal uses neighboring slices. Apply it to:', 'Auto mask', ...
-                               'Current slice', 'All slices', 'All slices');
+        if S.editTarget==1
+            brainMaskVol(:,:,amResult.slices)=amResult.mask;
         else
-            amScope = 'Current slice';
+            overlayMaskVol(:,:,amResult.slices)=amResult.mask;
         end
-        if isempty(amScope)
-            return;
-        end
-
-        if S.editTarget == 1
-            amTgt    = 'brain / underlay';
-            amErodeD = '0';
-        else
-            amTgt    = 'overlay / signal';
-            amErodeD = '2';
-        end
-
-        amAns = inputdlg({'Sensitivity (below 1 = larger mask, above 1 = tighter):', ...
-                          'Shrink edges inward by (voxels):'}, ...
-                         'Auto mask', 1, {'0.40', amErodeD});
-        if isempty(amAns)
-            return;
-        end
-
-        amSens = str2double(amAns{1});
-        if ~isfinite(amSens) || amSens <= 0
-            amSens = 0.40;
-        end
-        amSens = max(0.05, min(2.5, amSens));
-
-        amErode = round(str2double(amAns{2}));
-        if ~isfinite(amErode) || amErode < 0
-            amErode = 0;
-        end
-        amErode = min(20, amErode);
-
-        if strcmp(amScope,'All slices')
-            amList = 1:nZ;
-        else
-            amList = max(1, min(nZ, S.z));
-        end
-
-        set(fig,'Pointer','watch');
-        amPointerGuard=onCleanup(@restoreAutoMaskPointer); %#ok<NASGU>
-        drawnow;
-
-        amCount = 0;amVolume=[];
-        if nZ>1 && exist('bwconncomp','file')==2
-            amRaw=Ucache.mean;if S.underlayMode==5 && ~isempty(Ucache.external),amRaw=Ucache.external;end
-            if isempty(amRaw),amRaw=Ubase;end
-            amCalPar=studio;if isfield(studio,'maskSpatialMetadata'),amCalPar=studio.maskSpatialMetadata;end
-            amCalPar.scmSizeYXZ=[nY nX nZ];amCal=scmSpatialCalibration(amCalPar);
-            amRestriction=[];
-            if S.editTarget==2 && any(brainMaskVol(:)),amRestriction=brainMaskVol;end
-            [amVolume,amReport]=fusiAutoMaskVolume3D(amRaw,amSens,amCal.spacingUm,amRestriction);
-            S.autoMaskProposal=struct('method',amReport.method,'sensitivity',amSens, ...
-                'shrinkPixels',amErode,'appliedSlices',amList,'target',amTgt,'report',amReport, ...
-                'source','Temporal mean Doppler; external anatomy when selected');
-        end
-        for amZ = amList
-            % Auto-mask from the current slice's robust raw intensity range,
-            % rather than the display-adjusted image. This makes sensitivity
-            % stable when gamma/contrast/vessel enhancement are changed.
-            amU01 = autoMaskInput(Ubase(:,:,amZ));
-
-            if S.editTarget == 1
-                amBrain = [];
-            else
-                amBrain = brainMaskVol(:,:,amZ);
-                if ~any(amBrain(:))
-                    amBrain = [];
-                end
-            end
-
-            if ~isempty(amVolume),amMask=amVolume(:,:,amZ);
-            else,amMask=deConfUSIon_auto_mask_slice(amU01,amSens,amBrain);end
-            if isempty(amVolume),amMask=fillHolesAllSafe(amMask);end
-            amMask = deConfUSIon_shrink_mask(amMask, amErode);
-            if S.editTarget==2 && ~isempty(amBrain),amMask=amMask & amBrain;end
-
-            if S.editTarget == 1
-                brainMaskVol(:,:,amZ) = amMask;
-            else
-                overlayMaskVol(:,:,amZ) = amMask;
-            end
-            amCount = amCount + nnz(amMask);
-        end
-
-        set(fig,'Pointer','arrow');
-
-        if S.editTarget == 2 && amErode == 0
-            updateStatus(sprintf(['Auto mask: %s, %d slice(s), sensitivity %.2f, no edge shrink, ' ...
-                                  '%d voxels. Edge voxels are included - consider shrink 1-2.'], ...
-                         amTgt, numel(amList), amSens, amCount));
-        else
-            updateStatus(sprintf(['Auto mask: %s, %d slice(s), sensitivity %.2f, shrink %d px, ' ...
-                                  '%d voxels set. Check every slice before saving.'], ...
-                         amTgt, numel(amList), amSens, amErode, amCount));
-        end
+        updateAutoMaskSlice(amResult.previewSlice);
+        S.autoMaskProposal=rmfield(amResult,'mask');
+        S.autoMaskProposal.method='Local Doppler edge refinement';
+        S.autoMaskProposal.target=amTarget;
+        updateStatus(sprintf('Brain outline: %d slice(s) updated. Use Refine outline or the brush to edit.', ...
+            numel(amResult.slices)));
         renderNow();
+    end
+
+    function updateAutoMaskSlice(z)
+        S.z=z;
+        if ~isempty(h.slSlice) && isgraphics(h.slSlice),set(h.slSlice,'Value',S.z);end
+        if ~isempty(h.txtSliceVal) && isgraphics(h.txtSliceVal)
+            set(h.txtSliceVal,'String',sprintf('z=%d/%d',S.z,nZ));
+        end
     end
 
     function onGeometricAutoMask()
@@ -1591,33 +1579,20 @@ end
         set(fig,'Pointer','watch');
         amPointerGuard=onCleanup(@restoreAutoMaskPointer); %#ok<NASGU>
         updateStatus('Proposing mask bounds from neighboring Doppler slices...');drawnow;
-        amShapes={'rectangle','ellipse'};amShape=amShapes{get(h.popAutoMaskShape,'Value')};
-        amRaw=Ucache.mean;
-        if S.underlayMode==5 && ~isempty(Ucache.external),amRaw=Ucache.external;end
-        if isempty(amRaw),amRaw=Ubase;end
+        amShapes={'rectangle','ellipse'};
+        amShape=amShapes{S.editTarget};
+        amRaw=maskAnatomy();
         amRestriction=[];amInset=0;amTgt='brain / underlay';
         if S.editTarget==2
             amTgt='overlay / signal';amInset=2;
             if any(brainMaskVol(:)),amRestriction=brainMaskVol;end
         end
-        if nZ>1 && exist('bwconncomp','file')==2
-            amCalPar=studio;if isfield(studio,'maskSpatialMetadata'),amCalPar=studio.maskSpatialMetadata;end
-            amCalPar.scmSizeYXZ=[nY nX nZ];amCal=scmSpatialCalibration(amCalPar);
-            [amSeed,amSeedReport]=fusiAutoMaskVolume3D(amRaw,.4,amCal.spacingUm,amRestriction);
-            amValid=amSeedReport.validSlices;
-        else
-            amSeed=false(nY,nX,nZ);amValid=false(1,nZ);
-            for amZ=1:nZ
-                amPlane=amRaw(:,:,amZ);amValues=amPlane(isfinite(amPlane));
-                amValid(amZ)=~isempty(amValues) && max(amValues)>min(amValues);
-                amSeed(:,:,amZ)=deConfUSIon_auto_mask_slice(autoMaskInput(amPlane),.4,[]);
-            end
-            amSeedReport=struct('method','Slice Doppler threshold','validSlices',amValid);
-        end
+        [amSeed,amSeedReport]=maskDopplerSeed(amRaw,.4);
+        amValid=amSeedReport.validSlices;
         restoreAutoMaskPointer();
         amOptions=struct('restriction',amRestriction,'validSlices',amValid,'slice',S.z, ...
             'flipUD',S.flipUD_display,'aspect',get(ax,'DataAspectRatio'), ...
-            'inset',amInset,'target',amTgt,'label',datasetLabel,'shape',amShape, ...
+            'inset',amInset,'target',amTgt,'label',datasetLabel,'shape',amShape,'lockShape',true, ...
             'followSlices',S.editTarget==2 && nZ>1);
         amSelection=fusiGeometricMaskDialog(amRaw,amSeed,amOptions);
         if isempty(amSelection)
@@ -1625,10 +1600,12 @@ end
         end
         [amVolume,amReport]=fusiGeometricMaskVolume(amSeed,amSelection.boundsBySlice,amRestriction,amValid,amSelection.shape);
         amList=amSelection.slices;
+        populated=reshape(any(any(amVolume,1),2),1,[]);
+        amList=amList(populated(amList));
+        if isempty(amList),updateStatus('No outline to apply. Use Refine outline to draw one.');return;end
         if S.editTarget==1,brainMaskVol(:,:,amList)=amVolume(:,:,amList);
         else,overlayMaskVol(:,:,amList)=amVolume(:,:,amList);end
-        S.autoMaskShape(S.editTarget)=1+strcmp(amSelection.shape,'ellipse');
-        set(h.popAutoMaskShape,'Value',S.autoMaskShape(S.editTarget));
+        updateAutoMaskSlice(amSelection.previewSlice);
         S.autoMaskProposal=struct('method',amReport.method,'shape',amSelection.shape,'sensitivity',.4, ...
             'shrinkPixels',amSelection.inset,'bounds',amSelection.bounds, ...
             'boundsBySlice',amSelection.boundsBySlice,'outerBoundsBySlice',amSelection.outerBoundsBySlice, ...
@@ -1788,6 +1765,7 @@ end
         maskEditorInfo.outputFilePrefix = filePrefix;
         maskEditorInfo.underlayMode = S.underlayMode;
         if isfield(S,'autoMaskProposal'),maskEditorInfo.autoMaskProposal=S.autoMaskProposal;end
+        if isfield(S,'drawnMaskProposal'),maskEditorInfo.drawnMaskProposal=S.drawnMaskProposal;end
         maskEditorInfo.processedUnderlayRange = [0 1];
         maskEditorInfo.hasBrainMask = brainHas;
         maskEditorInfo.hasOverlayMask = overlayHas;
@@ -3951,40 +3929,3 @@ if bestL > 0
     M = (lbl == bestL);
 end
 end
-
-
-function M = deConfUSIon_shrink_mask(M, nPix)
-% Erode the mask inward by nPix voxels (4-connected).
-M = logical(M);
-if nPix <= 0 || ~any(M(:))
-    return;
-end
-
-try
-    M2 = imerode(M, strel('disk', nPix));
-    if any(M2(:))
-        M = M2;
-    end
-    return;
-catch
-    % No Image Processing Toolbox: iterative 4-neighbour erosion below.
-end
-
-for it = 1:nPix
-    E = M;
-    E(2:end,:)   = E(2:end,:)   & M(1:end-1,:);
-    E(1:end-1,:) = E(1:end-1,:) & M(2:end,:);
-    E(:,2:end)   = E(:,2:end)   & M(:,1:end-1);
-    E(:,1:end-1) = E(:,1:end-1) & M(:,2:end);
-    E(1,:)   = false;
-    E(end,:) = false;
-    E(:,1)   = false;
-    E(:,end) = false;
-    if ~any(E(:))
-        break;
-    end
-    M = E;
-end
-end
-
-

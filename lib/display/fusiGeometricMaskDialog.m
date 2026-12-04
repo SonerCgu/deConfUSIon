@@ -13,6 +13,7 @@ if ~isfield(options,'inset'),options.inset=0;end
 if ~isfield(options,'target'),options.target='brain / underlay';end
 if ~isfield(options,'label'),options.label='';end
 if ~isfield(options,'shape'),options.shape='rectangle';end
+if ~isfield(options,'lockShape'),options.lockShape=false;end
 if ~isfield(options,'followSlices'),options.followSlices=nZ>1 && ~isempty(strfind(lower(options.target),'overlay'));end
 validSlices=logical(reshape(options.validSlices,1,[]));
 [~,proposal]=fusiGeometricMaskVolume(seed,[],options.restriction,validSlices);
@@ -41,6 +42,11 @@ ax.XLim=[.5 nX+.5];ax.YLim=[.5 nY+.5];ax.DataAspectRatio=options.aspect;
 hold(ax,'on');
 shapeControl=ctrl('popupmenu',{'Rectangle (straight edges)','Ellipse (rounded)'},[.75 .83 .215 .04],@refresh);
 shapeControl.Tag='GeometricShape';shapeControl.Value=1+strcmp(options.shape,'ellipse');
+if options.lockShape
+    shapeControl.Visible='off';
+    labels={'Rectangle','Ellipse'};
+    ctrl('text',labels{shapeControl.Value},[.75 .83 .215 .04],[]);
+end
 followControl=ctrl('checkbox','Follow slice size',[.75 .79 .215 .03],@toggleFollow);
 followControl.Value=double(followSlices);followControl.Tag='GeometricFollowSlices';
 followControl.TooltipString='Fit each slice to its own Doppler envelope. Resizing the current box adjusts the other slices proportionally.';
@@ -66,7 +72,7 @@ if isempty(options.restriction),restrictionText={'Weak signal inside the','shape
 else,restrictionText={'Clipped to the brain mask.','Its holes stay excluded.'};end
 ctrl('text',restrictionText,[.75 .17 .215 .085],[]);
 status=ctrl('text','',[.035 .085 .93 .075],[]);status.Tag='RectangleStatus';
-cancelBtn=ctrl('pushbutton','Cancel',[.68 .025 .12 .05],@cancel);cancelBtn.Tag='RectangleCancel';
+cancelBtn=ctrl('pushbutton','Cancel',[.68 .025 .12 .05],@cancel);cancelBtn.Tag='RectangleCancel';cancelBtn.BackgroundColor=C.danger;
 apply=ctrl('pushbutton','Apply mask',[.82 .025 .145 .05],@accept);
 apply.BackgroundColor=C.success;apply.FontWeight='bold';apply.Tag='RectangleApply';
 % Modern ROI handles provide interactive edge/corner resizing. Older MATLAB
@@ -204,7 +210,7 @@ deleteDialog(f);
         if usable==0,apply.Enable='off';else,apply.Enable='on';end
         info=sprintf('%d x %d voxels; %d slice(s). Scroll to review before applying.', ...
             diff(b(1:2))+1,diff(b(3:4))+1,usable);
-        if ~validSlices(z),info=[info ' This slice has no usable Doppler and will stay empty.'];end
+        if ~validSlices(z),info=[info ' This slice has no usable Doppler and will stay unchanged.'];end
         if followSlices
             info=[info ' Size follows each slice.'];
             if sliceReport.unresolvedSlices(z),info=[info ' No local outline: adjust this box manually.'];end

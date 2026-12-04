@@ -92,7 +92,7 @@ addLabel('PSC opacity (%)',20);alpha=uieditfield(g,'numeric','Value',display.alp
 modulate=uicheckbox(g,'Text','Alpha modulation by |PSC|','Value',display.alphaModEnable,'Tag','VolumeAlphaMod');place(modulate,21,[1 2]);
 addLabel('Alpha ramp starts (%)',22);low=uieditfield(g,'numeric','Value',display.modMinAbs,'Tag','VolumeModLow');place(low,22,2);
 addLabel('Alpha ramp saturates (%)',23);high=uieditfield(g,'numeric','Value',display.modMaxAbs,'Tag','VolumeModHigh');place(high,23,2);
-addLabel('Color scheme',24);color=uidropdown(g,'Items',unique([{display.colorScheme} {'blackbdy_iso','winter_brain_fsl','signed_blackbdy_winter','hot','turbo','jet','gray'}],'stable'),'Value',display.colorScheme,'Tag','VolumeColor');place(color,24,2);
+addLabel('Color scheme',24);color=uidropdown(g,'Items',unique([{display.colorScheme} {'blackbdy_iso','blackbdy_warm','winter_brain_fsl','signed_blackbdy_winter','hot','turbo','jet','gray'}],'stable'),'Value',display.colorScheme,'Tag','VolumeColor');place(color,24,2);
 addLabel('Overlay smoothing (px)',25);smooth=uieditfield(g,'numeric','Value',display.overlaySmoothSigma,'Limits',[0 5],'Tag','VolumeSmooth');place(smooth,25,2);
 follow=uicheckbox(g,'Text','Follow Video GUI PSC settings','Value',true,'Tag','VolumeFollowVideo');place(follow,26,[1 2]);
 autoBg=uicheckbox(g,'Text','Auto vessel opacity and faint cutoff','Value',false,'Tag','VolumeAutoBackground');place(autoBg,27,[1 2]);
@@ -241,6 +241,9 @@ slabCount=uieditfield(g,'numeric','Value',5,'Limits',[1 264],'RoundFractionalVal
 slabDepthGain=uieditfield(g,'numeric','Value',3,'Limits',[1 10],'Tag','VolumeSlabDepthGain','Tooltip','Exaggerate slab depth for display only. Use 1 for physical thickness. PSC averages and in-plane scale bars are unchanged.','ValueChangedFcn',@stackChanged);
 stackGap=uieditfield(g,'numeric','Value',15,'Limits',[0 100],'Tag','VolumeStackGap','Tooltip','Empty gap between adjacent slice tiles, as a percentage of the slice width. Display layout only.','ValueChangedFcn',@stackChanged);
 stackStagger=uieditfield(g,'numeric','Value',20,'Limits',[0 150],'Tag','VolumeStackStagger','Tooltip','Rise between successive tiles, as a percentage of slice height. Zero gives a straight strip. Display layout only.','ValueChangedFcn',@stackChanged);
+stackPlate=uibutton(g,'Text','Export oblique plate (PNG)','Tag','VolumeStackPlate','Tooltip','White background, front section at lower left. Uses the current atlas, sections, time rows, colour and opacity.','ButtonPushedFcn',@selectStackPlate);
+stackHistology=uidropdown(g,'Items',{'Reference grayscale','Light histology'}, ...
+    'Value','Reference grayscale','Tag','VolumeStackHistology','Tooltip','Anatomy display only. Light histology lifts midtones before the functional overlay is applied.','ValueChangedFcn',@(~,~)refresh());
 stackView=uidropdown(g,'Items',{'Paper oblique','Shallow oblique','Face-on','Custom'},'Value','Paper oblique','Tag','VolumeStackView','ValueChangedFcn',@stackViewChanged);
 stackYaw=uieditfield(g,'numeric','Value',-6,'Limits',[-180 180],'Tag','VolumeStackYaw','ValueChangedFcn',@stackAnglesChanged);
 stackTilt=uieditfield(g,'numeric','Value',8,'Limits',[-85 85],'Tag','VolumeStackTilt','ValueChangedFcn',@stackAnglesChanged);
@@ -266,7 +269,7 @@ motionSpeed=uieditfield(g,'numeric','Value',10,'Limits',[.1 120],'Tag','VolumeMo
 motionAmplitude=uieditfield(g,'numeric','Value',20,'Limits',[1 80],'Tag','VolumeMotionAmplitude','ValueChangedFcn',@stopPlayback);
 rotationDuration=uieditfield(g,'numeric','Value',12,'Limits',[1 600],'Tag','VolumeRotationDuration');
 C=struct();names={'backend','mode','fr','start','finish','sliceEdit','excluded','maskBox','follow','pscBox','signs','color','rangeEdit','alpha','strength','clearPSC','modulate','low','high','smooth','pscCut','pscOnly','vessels','reference','underPreset','vesselGamma','vesselGain','opacity','cutoff','autoBg','loadAtlas','clearAtlas','adjustAtlas','reviewAtlas','atlasType','atlasStage','atlasAlpha','atlasNote','viewChoice','nativeLR','nativeConfirmed','rulerBox','rulerLength','help','stackTiles','stackCols','slabWidth','stackRange','stackNote','unit','dy','dx','dz'};
-names=[names {'rulerUnit','rulerPosition','axesBox','movieResolution','voxelPSC','slabMode','slabCount','slabDepthGain','stackTimes','stackLabels','stackGap','stackStagger','stackView','stackYaw','stackTilt','stackRoll','displayLR','lrMarker','markerX','markerY','stackAutoLayout','stackAutoFit','stackFit'}];
+names=[names {'rulerUnit','rulerPosition','axesBox','movieResolution','voxelPSC','slabMode','slabCount','slabDepthGain','stackTimes','stackLabels','stackGap','stackStagger','stackView','stackYaw','stackTilt','stackRoll','displayLR','lrMarker','markerX','markerY','stackAutoLayout','stackAutoFit','stackFit','stackPlate','stackHistology'}];
 names=[names {'scanButton','scanChoice','baselineButton','baselineReset','normalise','sequenceMovie','baselineNote','motionPath','motionSpeed','motionAmplitude','rotationDuration'}];
 names=[names {'overlayMaskBox','loadMasks','loadOverlayMask','maskSource'}];
 for k=1:numel(names),C.(names{k})=eval(names{k});end
@@ -279,6 +282,7 @@ if atlasOnly,left.RowHeight={'1x',128,70};end
 controlsToUpdate={backend,mode,fr,start,finish,maskBox,overlayMaskBox,unit,dy,dx,dz,sliceEdit,cutoff,opacity,pscBox,signs,pscCut,rangeEdit,alpha,modulate,low,high,color,smooth,autoBg,reference};
 for k=1:numel(controlsToUpdate),controlsToUpdate{k}.ValueChangedFcn=@changed;end
 follow.ValueChangedFcn=@followChanged;
+setappdata(fig,'FUSIExportCoronalPlate',@exportStackPlate);
 setappdata(fig,'FUSIVolumeSync',@syncVideo);setappdata(fig,'FUSIVolumeRefresh',@refresh);
 setappdata(fig,'FUSIVolumeLoadAtlas',@installAtlasContext);
 setappdata(fig,'FUSIVolumeLoadMasks',@installSavedMasks);
@@ -444,6 +448,45 @@ refreshSequenceWidgets();refresh();alignCamera([],[]);
     function stackChanged(src,~)
         if isequal(src,stackCols),stackAutoLayout.Value=false;end
         stopPlayback();backend.Value='Coronal slice stack';refresh();
+    end
+    function filename=exportStackPlate(filename)
+        filename=char(filename);
+        backend.Value='Coronal slice stack';refresh();
+        if isappdata(fig,'FUSIVolumeLastError'),throw(getappdata(fig,'FUSIVolumeLastError'));end
+        if isempty(stackObjects)||~all(isgraphics(stackObjects))||~isappdata(fig,'FUSIVolumeSlabs')
+            error('deConfUSIon:PlateStack','Choose valid coronal sections before exporting a plate.');
+        end
+        meta=getappdata(fig,'FUSIVolumeSlabs');nt=meta.timeRows;ns=meta.sectionsPerTimeRow;
+        faces=cell(nt,ns);masks=cell(nt,ns);
+        for ti=1:nt
+            for si=1:ns
+                ob=stackObjects((ti-1)*ns+si);
+                faces{ti,si}=ob.CData;masks{ti,si}=logical(ob.AlphaData);
+            end
+        end
+        [plate,layout]=fusiCoronalStackPlate(faces,masks,meta.sampleSpacingYXZUm(1:2),meta.columnsPerStrip);
+        description=struct('layout',layout,'source',data.label,'rowMinutes',meta.timeRowMinutes, ...
+            'rowFrames',{meta.timeRowFrames},'sectionIndices',{meta.indices},'spacingUm',meta.sampleSpacingYXZUm, ...
+            'slabThicknessUm',meta.actualThicknessUm,'sectionOrder','Same order and display convention as the viewer');
+        exportState=getappdata(fig,'FUSIVolumeExport');
+        description.display=exportState.metadata.slabs.displayConvention;
+        description.histologyTone=stackHistology.Value;
+        description.overlay=exportState.metadata.settings.display;
+        description.smoothingSigma=exportState.metadata.settings.overlaySmoothSigma;
+        if atlasOnly
+            description=rmfield(description,{'overlay','smoothingSigma','rowFrames','rowMinutes'});
+            description.dataKind='Static atlas reference';
+        end
+        imwrite(plate,filename,'png','Description',jsonencode(description));
+    end
+    function selectStackPlate(~,~)
+        [name,folder]=uiputfile({'*.png','PNG image'},'Export oblique coronal plate','coronal_stack_plate.png');
+        if isequal(name,0),return;end
+        try
+            file=exportStackPlate(fullfile(folder,name)); status.Text=['Plate saved: ' file];
+        catch ME
+            status.Text=['Plate export failed: ' ME.message];
+        end
     end
     function stackViewChanged(~,~)
         switch stackView.Value
@@ -1081,6 +1124,10 @@ refreshSequenceWidgets();refresh();alignCamera([],[]);
             tissue=slabs.anatomy(:,:,k);
             if isfield(S,'atlasReference'),u=max(0,min(1,tissue));
             else,u=min(1,max(0,tissue).^s.underlayGamma*s.underlayGain);end
+            if strcmp(stackHistology.Value,'Light histology') && strcmpi(atlasType.Value,'Histology') && ...
+                    (~isempty(atlasContext) || isfield(S,'atlasReference'))
+                u=fusiLightHistology(u,[16/255 1]);
+            end
             slabRGB=repmat(u,1,1,3);ap=zeros(size(u),'single');
             if s.showPSC
                 p=slabs.psc(:,:,k);

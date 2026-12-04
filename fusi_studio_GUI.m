@@ -151,6 +151,9 @@ studio.figure = fig;
 setappdata(0,'deConfUSIonMainFigure',fig);
 set(fig,'Name',sprintf('deConfUSIon | MATLAB %d',feature('getpid')));
 guidata(fig, studio);
+fusiBidsMenu(fig,@(file)loadDataCallback([],[],file));
+fusiPublicationMenu(fig);
+setappdata(fig,'FUSIBidsLoadDataset',@(file,options)loadDataCallback([],[],file,options));
 
 % =========================================================
 %  TITLE
@@ -903,6 +906,8 @@ function drawButtons(parent, btns, sectionIndex)
         % colors are deliberately darkened so the main Studio remains calm
         % while the section identity is still obvious at a glance.
         btnStyle = sprintf('section%d',sectionIndex);
+        actionCallback=callback;
+        callback=@(src,evt)fusiBidsGuard(fig,actionCallback,label,src,evt);
         btn = createModernButton(parent,label,positions(k,:),callback,false,btnStyle);
         studio.allButtons{end+1} = btn;
         guidata(fig, studio);
@@ -1162,6 +1167,7 @@ studio.pipeline = struct( ...
         deConfUSIon_ui('progressupdate',loadProgress,.84,'Applying confirmed scan settings...');
 
         % A user override changes the analysis grid, never acquired samples.
+        data=fusiBidsConfirmTiming(data,chosenTR);
         if isfield(data,'tsec'), data.sourceTsec=data.tsec; end
         if isempty(fileTRCandidate) || abs(chosenTR-fileTRCandidate)>max(1e-9,fileTRCandidate*1e-6)
             data.tsec=(0:data.nVols-1)*chosenTR;
@@ -1176,6 +1182,7 @@ studio.pipeline = struct( ...
         data.totalTimeMin = data.TotalTimeMin;
 
         [data,~]=deConfUSIon_signal('timing',data);
+        if isfield(data,'bids'),data.sampleSpanSec=data.tsec(end)-data.tsec(1);end
 
         if ~isfield(meta,'rawMetadata') || isempty(meta.rawMetadata)
             meta.rawMetadata = struct();
@@ -3163,7 +3170,7 @@ function driftCompensationCallback(~,~)
         cfg.injectionSec = b2;
         cfg.responseSec = min(availableSec, ...
             min(180,max(120,0.70*availableSec)));
-        addLog(sprintf(['[Standardized] Drift GLM linear: baseline %.6g-%.6g s, ' ...
+        addLog(sprintf(['[Standardized] Drift anchor linear: baseline %.6g-%.6g s, ' ...
             'injection %.6g s, response %.6g s [default capped at 180 s]'], ...
             b1,b2,cfg.injectionSec,cfg.responseSec));
     else
@@ -3172,6 +3179,7 @@ function driftCompensationCallback(~,~)
         defs.TR         = data.TR;
         defs.nFrames    = nFrames;
         defs.I          = data.I;
+        [defs.timeSeconds,defs.timeSource]=fusiGLMTimeFromData(data);
         cfg = deConfUSIon_drift_dialog(defs);
     end
 
@@ -3243,7 +3251,7 @@ function driftCompensationCallback(~,~)
             if ~isfield(opts,'refMask') || isempty(opts.refMask)
                 error('Reference method needs a region. Pick one in the dialog, or load a mask first.');
             end
-        elseif any(strcmpi(cfg.method,{'compcor','acompcor','glm','model'}))
+        elseif any(strcmpi(cfg.method,{'compcor','acompcor','glm','model','taskglm'}))
             % For CompCor/GLM, the Mask Editor mask is treated as the brain/functional candidate mask.
             % It is not silently reused as the aCompCor noise ROI.
             if ~isfield(opts,'brainMask') || isempty(opts.brainMask)
