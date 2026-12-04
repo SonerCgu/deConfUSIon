@@ -1,8 +1,19 @@
 param(
-    [string]$Destination = (Join-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent) 'deConfUSIon_ExternalTools'),
+    [string]$Destination,
     [switch]$IncludeHistology
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Destination) {
+    $Destination = $env:DECONFUSION_EXTERNAL_TOOLS
+}
+if (-not $Destination) {
+    $toolbox = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+    $parent = Split-Path $toolbox -Parent
+    if ((Split-Path $toolbox -Leaf) -eq 'matlab' -and (Test-Path -LiteralPath (Join-Path $parent 'python') -PathType Container)) {
+        $parent = Split-Path $parent -Parent
+    }
+    $Destination = Join-Path $parent 'deConfUSIon_ExternalTools'
+}
 $root = [IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $repos = @(

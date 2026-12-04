@@ -1,7 +1,12 @@
 function cfg = fusiLightSuiteConfig(overrides)
 % Paths are local preferences, never saved into the distributed toolbox.
-root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-external = fullfile(fileparts(root), 'deConfUSIon_ExternalTools');
+toolbox = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+[parent,leaf] = fileparts(toolbox);
+if strcmpi(leaf,'matlab') && isfolder(fullfile(parent,'python'))
+    parent = fileparts(parent);
+end
+external = getenv('DECONFUSION_EXTERNAL_TOOLS');
+if isempty(external), external = fullfile(parent,'deConfUSIon_ExternalTools'); end
 cfg = struct('externalRoot', external, ...
     'lightSuite', fullfile(external, 'LightSuite'), ...
     'matlabElastix', fullfile(external, 'matlab_elastix'), ...

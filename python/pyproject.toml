@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=66", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "depyconfusion"
+version = "0.1.0"
+description = "deConfUSIon for Python: desktop toolbox for functional ultrasound analysis"
+readme = "README.md"
+requires-python = ">=3.9"
+dynamic = ["dependencies"]
+
+[project.gui-scripts]
+deconfusion-python = "depyconfusion.__main__:main"
+depyconfusion = "depyconfusion.__main__:main"
+
+[tool.setuptools]
+packages = ["depyconfusion"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.data-files]
+"share/depyconfusion/assets" = ["assets/allen_atlas.npz", "assets/studio.png", "assets/display_luts.npz"]
+"share/depyconfusion/assets/icons" = ["assets/icons/*.png"]
+"share/depyconfusion/docs" = ["docs/Quick-start.pdf", "docs/Studio.png"]

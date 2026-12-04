@@ -1,4 +1,4 @@
-# deConfUSIon
+# deConfUSIon for MATLAB
 
 **A MATLAB graphical toolbox for functional ultrasound imaging analysis.**
 
@@ -41,14 +41,16 @@ source-time scrubbing and ROI time-unit controls added after these manuals.
 
 ## Installation
 
-1. Download or clone the complete repository and keep its directory structure.
-2. Open MATLAB and change the current folder to `deConfUSIon`.
-3. Initialize the supported paths and launch Studio:
+Download or clone the repository. From the repository root in MATLAB, run
 
-```matlab
-deConfUSIon_setup
+~~~matlab
+addpath(fullfile(pwd, 'matlab'), '-begin')
 deConfUSIon
-```
+~~~
+
+If MATLAB is already in the `matlab/` folder, run `deConfUSIon` directly.
+The manuals were written when the MATLAB toolbox occupied the repository root.
+Use the `matlab/` folder as the toolbox directory for those examples.
 
 The documented reference environment is **Windows with MATLAB R2023b**.
 Individual operations require their corresponding MATLAB products, including
@@ -109,7 +111,7 @@ files, reopen affected GUIs so their callbacks use the new source.
 
 | Location | Purpose |
 |---|---|
-| Root MATLAB scripts | Public launchers, Studio assembly and main GUIs |
+| Scripts in `matlab/` | Public launchers, Studio assembly and main GUIs |
 | `lib/` | Essential runtime helpers for loading, processing, displays, regions and exports |
 | `atlas_tools/` and `allen_brain_atlas.mat` | Atlas resources and registration support |
 | `acquisition/` | Supported acquisition and stimulation tools |
@@ -117,7 +119,7 @@ files, reopen affected GUIs so their callbacks use the new source.
 | `docs/` | The two current guides, each as PDF and Word |
 
 `lib` is required. Keep `fusi_studio_GUI.m` and `fusi_studio_callback.m` with
-`run_fusi_studio.m` at the repository root. `Contents.m` files are MATLAB help
+`run_fusi_studio.m` in `matlab/`. `Contents.m` files are MATLAB help
 indexes and can remain with their modules.
 
 ## First analysis
@@ -329,21 +331,17 @@ automatically simultaneous. Recheck analyzed TR after temporal reduction.
 
 ### Mask shapes and smoothing for 3D probe data
 
-In **Mask Editor**, choose **Auto: Rectangular (3D probe)** and **AUTO MASK**.
-The preview proposes one rectangle across the stack, retaining weaker signal
-inside its straight edges. Drag the blue edges/corners or edit the bounds,
-adjust the inset, and scroll through slices before applying to the stack or
-the current slice. **Auto: Ellipse (rounded)** provides an oval overlay;
-**Anatomical (intensity)** follows the Doppler envelope. Rectangle and ellipse
-can also be switched in the preview. Choices are remembered independently for
-underlay and overlay. Overlays default to **Follow slice size**: each slice gets
-its own fitted rectangle or ellipse, so smaller/larger slices shrink/expand.
-Resize the current preview to adjust the other slices proportionally. Turn
-this option off to reuse one fixed box; underlay masks default to that fixed
-geometry. **Smooth: All slices** smooths each plane of the active
-mask independently; choose **Current slice** to limit the operation.
-Empty Doppler slices remain empty; an existing brain mask also restricts the
-overlay, including during smoothing. **Apply mask** updates the editor, and the usual
+In **Mask Editor**, **AUTO MASK** opens a rectangular underlay or an elliptical
+overlay for the selected target. Drag the blue bounds or enter the edges,
+adjust the inset, and review the preview before applying to the current slice
+or stack. Overlays default to **Follow slice size**, which fits each plane
+individually. Turn it off to reuse one fixed box across the stack.
+
+**Brain outline** fits a boundary from normalized Doppler intensity and local
+contrast. **Refine outline** starts from the active mask or detected boundary
+and opens draggable handles and a freehand tool. **Smooth: All slices** smooths
+each plane of the active mask independently. An existing underlay can restrict
+overlay proposals. **Apply mask** updates the editor, and the usual
 **SAVE UNDERLAY / OVERLAY / BOTH** buttons save the result.
 
 ### Connecting repeated animals in Group Analysis

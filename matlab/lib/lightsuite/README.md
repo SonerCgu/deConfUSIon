@@ -15,7 +15,10 @@ approximation of the paper's algorithm.
 
 In **Dependencies**, choose **Install / complete setup**. Windows open-source
 dependencies are downloaded outside the toolbox to its sibling folder
-`deConfUSIon_ExternalTools`. Code revisions and Elastix 5.1.0 are pinned; a
+`deConfUSIon_ExternalTools`, beside the repository folder. An existing tools
+folder can be selected in the LightSuite workspace. For another default,
+set `DECONFUSION_EXTERNAL_TOOLS` before starting MATLAB. Code revisions
+and Elastix 5.1.0 are pinned; a
 different pre-existing revision is preserved and reported. No global MATLAB
 path, `startup.m`, or system PATH is edited. Only named source modules are added
 for each operation. Upstream licenses are retained.

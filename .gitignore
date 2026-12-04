@@ -1,0 +1,18 @@
+# Machine-local configuration and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+
+# Python helper scripts also live under the MATLAB acquisition tree.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Put recordings, exports and downloaded external tools outside the checkout.
+RawData/
+AnalysedData/
+deConfUSIon_ExternalTools/
