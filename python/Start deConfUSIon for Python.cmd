@@ -1,5 +1,6 @@
 @echo off
 setlocal
+if not defined PYTHONPYCACHEPREFIX if defined LOCALAPPDATA set "PYTHONPYCACHEPREFIX=%LOCALAPPDATA%\deConfUSIon\Python\bytecode"
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   where py >nul 2>nul
