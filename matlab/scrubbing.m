@@ -4,7 +4,7 @@ function [out, stats] = scrubbing(data, TR, saveRoot, tag, cfgIn)
 %   - Detection: DVARS or Global Signal
 %   - Interp   : Linear or PCHIP
 % Optional trimming
-% Full QC PNG saving
+% Before/after QC PNG and PDF exports
 % MATLAB 2017b compatible
 % ==========================================================
 
@@ -101,19 +101,23 @@ end
 
 % ---------------- MASK ----------------
 if trimmed,sampleTimes=sampleTimes(newStart:newEnd);end
-meanVol = mean(data4D,4);
-mx = max(meanVol(:));
-if mx <= 0 || ~isfinite(mx)
-    mask = true(size(meanVol));
-else
-    mask = meanVol > 0.05 * mx;
-    if ~any(mask(:)), mask = true(size(meanVol)); end
-end
 if isfield(cfg,'mask')&&~isempty(cfg.mask)
     assert(isequal(size(cfg.mask,[1 2 3]),[Y X Z]),'deConfUSIon:ScrubMask','Mask must match the image grid.');
     mask=isfinite(cfg.mask)&cfg.mask~=0;
+else
+    meanVol=mean(data4D,4);
+    mx=max(meanVol(:));
+    if mx<=0||~isfinite(mx)
+        mask=true(size(meanVol));
+    else
+        mask=meanVol>0.05*mx;
+        if ~any(mask(:)),mask=true(size(meanVol));end
+    end
 end
-mask=mask&all(isfinite(data4D),4);
+frameChunk=max(1,floor(16*1024^2/(Y*X*Z)));
+for first=1:frameChunk:T
+    mask=mask&all(isfinite(data4D(:,:,:,first:min(T,first+frameChunk-1))),4);
+end
 assert(any(mask(:)),'deConfUSIon:ScrubMask','No finite voxels remain in the fixed scrubbing mask.');
 
 % ---------------- FLATTEN (SINGLE!) ----------------
@@ -163,17 +167,28 @@ if ~isempty(badIdx) && numel(goodIdx) >= 2
     % intensity. Interior replacements use the actual acquisition clock.
     tQuery=min(tGood(end),max(tGood(1),tBad));
 
+    linear=strcmp(interpMethod,'linear');
+    if linear
+        left=discretize(tQuery,tGood);
+        right=left+1;
+        weights=((tQuery-tGood(left))./(tGood(right)-tGood(left)))';
+        atStart=tBad<=tGood(1);
+        atEnd=tBad>=tGood(end);
+    end
+
     for v0 = 1:chunkV:V
         v1 = min(V, v0 + chunkV - 1);
-
-        % Ygood: [numGood x chunk] in double for interp1 stability
-        Ygood = double(flatAll(v0:v1, goodIdx)).'; % transpose -> [G x chunk]
-
-        % Interpolate ONLY bad times -> returns [B x chunk]
-        Ybad = interp1(tGood, Ygood, tQuery, interpMethod);
-
-        % Write back into flatAll (single)
-        flatAll(v0:v1, badIdx) = single(Ybad.');   % transpose back -> [chunk x B]
+        if linear
+            lower=double(flatAll(v0:v1,goodIdx(left)));
+            upper=double(flatAll(v0:v1,goodIdx(right)));
+            replacement=lower+bsxfun(@times,upper-lower,weights);
+            replacement(:,atStart)=lower(:,atStart);
+            replacement(:,atEnd)=upper(:,atEnd);
+        else
+            retained=double(flatAll(v0:v1,goodIdx)).';
+            replacement=interp1(tGood,retained,tQuery,interpMethod).';
+        end
+        flatAll(v0:v1,badIdx)=single(replacement);
         deConfUSIon_ui('progressupdate',progress,.35+.6*v1/V,'Interpolating flagged frames');
     end
 end
@@ -205,34 +220,20 @@ stats.trimStartSec  = trimStartVol * TR;
 stats.trimEndSec    = trimEndVol   * TR;
 stats.newTotalTime  = T * TR;
 
-% ---------------- QC SAVE ----------------
-qcDir = fullfile(saveRoot,'Preprocessing','QC_scrubbing');
-if ~exist(qcDir,'dir'), mkdir(qcDir); end
+qcDir=fusiQCFolder(saveRoot,'Scrubbing',tag);
+try
+    after=globalSig;
+    if numel(goodIdx)>=2
+        after(badIdx)=fusiFrameSignal(out,badIdx,[],maskIndices);
+    end
+    detail=struct('flagged',badMask,'metric',metric,'metricName',method,'threshold',TH);
+    fusiSaveFrameQCComparison(qcDir,sampleTimes,globalSig,[],[],after,detail);
+    stats.qcFolder=qcDir;
+    stats.qcFile=fullfile(qcDir,'white','before_after_scrubbing_qc.png');
+catch ME
+    stats.qcError=ME.message;
+end
 
-qcFile = fullfile(qcDir, sprintf('QC_scrubbing_%s_%s_%s.png', method, interpMethod, tag));
-
-
-fig = figure('Visible','off','Color','w');
-
-subplot(2,1,1)
-plot(metric,'k','LineWidth',1); hold on
-plot([1 length(metric)], [TH TH], 'r--', 'LineWidth',1.5)
-plot(badIdx, metric(badIdx),'ro','MarkerSize',4)
-title(sprintf('Detection Metric - %s', method))
-legend({'Metric','Threshold','Flagged volumes'},'Location','best')
-xlabel('Volume'); ylabel('Metric')
-
-subplot(2,1,2)
-plot(globalSig,'b','LineWidth',1); hold on
-plot(badIdx, globalSig(badIdx),'ro','MarkerSize',4)
-title('Global Signal (reference)')
-legend({'Global signal','Flagged volumes'},'Location','best')
-xlabel('Volume'); ylabel('Signal')
-
-saveas(fig, qcFile);
-close(fig);
-
-stats.qcFile = qcFile;
 function cfg = showScrubbingSetupDialog()
 % Dark one-window setup dialog for scrubbing.
 % MATLAB 2017b compatible.

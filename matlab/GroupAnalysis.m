@@ -4851,7 +4851,7 @@ if strcmpi(meta.scanID,'N/A')
     if ~isempty(tok), meta.scanID = tok{1}; end
 end
 
-% PACAP/RGRO pattern: RGRO_260512_1024_MM_B6J_1005 -> animalID = 1005.
+% Example recording folder: Study_200101_demo_0001 -> animalID = 0001.
 tok = regexpi(txtU,'[A-Z]+[_\-]\d{6}[_\-]\d{3,6}[_\-][A-Z]+[_\-][A-Z0-9]+[_\-](\d{3,6})(?:[_\-. /]|$)','tokens','once');
 if ~isempty(tok), meta.animalID = tok{1}; end
 

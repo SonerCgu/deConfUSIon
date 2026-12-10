@@ -58,12 +58,9 @@ stats.zThreshold = zthr;
 % =========================
 % QC FIGURE
 % =========================
-qcFolder = fullfile(saveRoot,'Preprocessing','QC_despike');
-if ~exist(qcFolder,'dir')
-    mkdir(qcFolder);
-end
-
-qcFile = fullfile(qcFolder,['QC_despike_' tag '.png']);
+qcFolder = fusiQCFolder(saveRoot,'Despiking',tag);
+stats.qcFile = '';
+stats.qcError = '';
 
 fig = figure('Visible','off','Color','w','Position',[200 200 1200 800]);
 
@@ -94,10 +91,13 @@ annotation('textbox',[0 0.95 1 0.04],...
     'HorizontalAlignment','center',...
     'FontWeight','bold');
 
-saveas(fig,qcFile);
+try
+    stats.qcFile = fusiSaveQCPlot(fig,qcFolder,'QC_despike.png');
+catch ME
+    stats.qcError = ME.message;
+    warning('deConfUSIon:QCExport','Despiking QC export failed: %s',ME.message);
+end
 close(fig)
-
-stats.qcFile = qcFile;
 
 clear flat spikeMap spikesPerFrame
 drawnow

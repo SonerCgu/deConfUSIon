@@ -659,10 +659,11 @@ end
 
 % -------------------------------------------------------------- QC figure
 qcFile = '';
+qcError = '';
+f = [];
 try
     if exist(exportPath,'dir') ~= 7, mkdir(exportPath); end
-    qcDir = fullfile(exportPath,'Preprocessing');
-    if exist(qcDir,'dir') ~= 7, mkdir(qcDir); end
+    qcDir = fusiQCFolder(exportPath,'DriftCompensation',opts.tag);
 
     f = figure('Visible','off','Color','w','Position',[100 100 1300 800]);
 
@@ -708,10 +709,11 @@ try
     imagesc(ma,[lo hi]); axis image off; colormap(gca,'gray'); colorbar;
     title('Mean image AFTER (same scale)');
 
-    qcFile = fullfile(qcDir, sprintf('driftQC_%s_%s.png', method, opts.tag));
-    print(f,'-dpng','-r150', qcFile);
+    qcFile = fusiSaveQCPlot(f,qcDir,sprintf('driftQC_%s.png',method));
     close(f);
 catch ME
+    if isgraphics(f),close(f);end
+    qcError = ME.message;
     warning('driftcompensation:QCFailed','QC figure failed: %s', ME.message);
     qcFile = '';
 end
@@ -749,6 +751,7 @@ if isfield(opts,'artifactMode'), stats.artifactMode = opts.artifactMode; end
 if isfield(opts,'ccaThreshold'), stats.ccaThreshold = opts.ccaThreshold; end
 stats.restoreMode       = restoreMode;
 stats.qcFile            = qcFile;
+stats.qcError           = qcError;
 stats.meanTC_before     = meanTC_before;
 stats.meanTC_after      = meanTC_after;
 stats.extrapolationRatio = extrapRatio;

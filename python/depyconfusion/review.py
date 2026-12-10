@@ -83,7 +83,8 @@ def component_review(studio, scan, method, count, scope, z, center, result):
         indices=sorted(selected)
         studio.close_tab(page)
         studio.tabs.select(studio.dashboard)
-        studio.processed(method+" component removal",lambda:apply_components(scan,method,result,indices,scope,center))
+        studio.processed(method+" component removal",lambda:apply_components(scan,method,result,indices,scope,center),
+                         qc_operation=method)
     apply_btn=ttk.Button(rail,text="Apply & Close",style="Accent.TButton",command=studio.guarded(apply))
     apply_btn.pack(fill="x",pady=4)
     ttk.Button(rail,text="Cancel",style="Danger.TButton",command=lambda:studio.close_tab(page)).pack(fill="x",pady=4)
@@ -167,5 +168,5 @@ def drift_review(studio, source, corrected, label, z, before, after):
             raise ValueError("Select the source dataset in Studio before applying this correction.")
         studio.close_tab(page)
         studio.tabs.select(studio.dashboard)
-        studio.processed(label,lambda:corrected)
+        studio.processed(label,lambda:corrected,qc_operation="DriftCompensation")
     ttk.Button(page,text="Apply correction",style="Accent.TButton",command=studio.guarded(apply)).pack(side="bottom",pady=5)

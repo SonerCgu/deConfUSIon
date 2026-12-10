@@ -25,6 +25,24 @@ class MatlabReference(unittest.TestCase):
     def test_mad_despiking(self):
         np.testing.assert_array_equal(pp.despike(self.scan,5).image,self.ref["despiked"])
 
+    def test_frame_rejection_uses_legacy_matlab_thresholds_and_frame_indices(self):
+        from depyconfusion.frame_qc import frame_limits
+
+        values=np.array([200,10,10,10,11,220,15,12,12,300],dtype=np.float32)
+        clock=np.array([0,.5,1.3,1.8,2.,2.2,5.,6.,7.,12.])
+        image=np.broadcast_to(values,(2,3,2,values.size)).copy()
+        scan=Scan(image,clock,"3D probe","Irregular frame clock")
+        med,low,high,flagged=frame_limits(values)
+        self.assertEqual(med,12.)
+        spread=np.sqrt(13)/24
+        np.testing.assert_allclose([low,high],[1-3*spread,1+3*spread],atol=1e-14)
+        np.testing.assert_array_equal(np.flatnonzero(flagged),[0,5,9])
+        result=pp.reject_frames(scan)
+        np.testing.assert_array_equal(result.time,clock)
+        np.testing.assert_array_equal(result.image[0,0,0],[10,10,10,10,11,13,15,12,12,12])
+        scrubbed=pp.scrub(scan,0,"Interpolate",[6])
+        self.assertAlmostEqual(scrubbed.image[0,0,0,5],11+(15-11)*.2/3,places=5)
+
     def test_glm_and_task_coefficients(self):
         y,maps,_=analysis.glm(self.scan,[10,22],5,[0,8])
         np.testing.assert_array_equal(y.image,self.ref["glm"])

@@ -290,8 +290,12 @@ if ishghandle(fig), delete(fig); end
             statsOut.qcSlice = get(hSlice,'Value');
             statsOut.qcRecommendationPercent = recommendedPercent;
             statsOut.userSelectedPercent = pct;
-            lastQcFile = exportQcInternal(statsOut);
-            if ~isempty(lastQcFile), statsOut.qcFile = lastQcFile; end
+            try
+                lastQcFile = exportQcInternal(statsOut);
+                if ~isempty(lastQcFile), statsOut.qcFile = lastQcFile; end
+            catch qcException
+                statsOut.qcError = qcException.message;
+            end
             applied = true;
             setStatus('SVD applied successfully.',C.green);
             uiresume(fig);
@@ -336,18 +340,19 @@ if ishghandle(fig), delete(fig); end
             outRoot = uigetdir(pwd,'Choose folder for SVD QC');
             if isequal(outRoot,0), return; end
         end
-        outDir = fullfile(outRoot,'SVD_QC');
-        if exist(outDir,'dir') ~= 7, mkdir(outDir); end
-        ts = datestr(now,'yyyymmdd_HHMMSS');
-        stem = ['SVD_QC_' safeName(datasetName) '_' ts];
-        qcFile = fullfile(outDir,[stem '.png']);
-        oldInvert = get(fig,'InvertHardcopy');
-        set(fig,'InvertHardcopy','off');
-        drawnow;
-        print(fig,qcFile,'-dpng','-r180');
-        set(fig,'InvertHardcopy',oldInvert);
-        matFile = fullfile(outDir,[stem '.mat']);
-        save(matFile,'summary');
+        stem = ['SVD_QC_' safeName(datasetName) '_' datestr(now,'yyyymmdd_HHMMSS_FFF')];
+        plotFolder = fusiQCFolder(outRoot,'SVD',stem);
+        report = figure('Visible','off','Color','w','Position',[100 100 1200 780]);
+        cleanupReport = onCleanup(@() delete(report));
+        % Export the diagnostic axes at native resolution, excluding editor controls.
+        copyobj([ax1 ax2 ax3 ax4 ax5 ax6 findall(right,'Type','legend')'],report);
+        colormap(report,colormap(fig));
+        annotation(report,'textbox',[.03 .93 .94 .05],'String', ...
+            sprintf('SVD quality control  |  %s  |  Slice %d  |  Cutoff %.2f%%', ...
+            datasetName,summary.qcSlice,getPercent()), ...
+            'Interpreter','none','EdgeColor','none','FontSize',14,'HorizontalAlignment','center');
+        qcFile = fusiSaveQCPlot(report,plotFolder,'SVD_QC.png');
+        save(fullfile(plotFolder,[stem '.mat']),'summary');
     end
 
 % =====================================================================

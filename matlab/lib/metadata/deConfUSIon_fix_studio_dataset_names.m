@@ -19,6 +19,11 @@ for i = 1:numel(keys)
     end
 
     if ~isstruct(d), continue; end
+    if isfield(d,'displayNameFull') && ~isempty(d.displayNameFull) && ...
+            isfield(d,'displayNameShort') && ~isempty(d.displayNameShort) && ...
+            isfield(d,'datasetSortTime') && ~isempty(d.datasetSortTime)
+        continue;
+    end
 
     fullName = '';
     shortName = '';
@@ -37,8 +42,8 @@ for i = 1:numel(keys)
 
     if isempty(fullName), fullName = key; end
     source='';
-    for f={'savedFile','lazyFile'}
-        if isfield(d,f{1}) && ~isempty(d.(f{1})), source=d.(f{1}); break; end
+    for field={'savedFile','lazyFile'}
+        if isfield(d,field{1}) && ~isempty(d.(field{1})),source=d.(field{1});break;end
     end
     fullName=deConfUSIon_best_visible_dataset_name(fullName,d,source);
 

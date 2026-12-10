@@ -1,17 +1,14 @@
-# HUMoR generated analysis outputs
-QC/
-Preprocessing/
-# MATLAB source module (Windows also matched it with the output rule above).
-!/lib/preprocessing/
-!/lib/preprocessing/*.m
-PSC/
-Visualization/
-Masks/
-Registration/
-Registration2D/
-FunctionalConnectivity/
-GroupAnalysis/
-Reports/
+# Results written beside the toolbox during local development
+/QC/
+/Preprocessing/
+/PSC/
+/Visualization/
+/Masks/
+/Registration/
+/Registration2D/
+/FunctionalConnectivity/
+/GroupAnalysis/
+/Reports/
 
 # Large or generated data files
 *.nii
@@ -46,15 +43,9 @@ gitignore_backup_*.txt
 _backup*/
 *_ARCHIVE_REVIEW/
 
-
-# Large/generated data files
-
-# MATLAB autosave/temporary files
-
 # Local backup/archive folders
 _local_readme_pdf_cleanup_backup_*/
 
-# added by cleanup 20260807_154525
 backups/
 _quarantine_*/
 cleanup_reports/
@@ -63,7 +54,6 @@ cleanup_reports/
 Thumbs.db
 .DS_Store
 
-# added by cleanup phase 1
 probe_smooth_backup/
 probe_aspect_backup_*/
 probe_aspect_patch_data.txt

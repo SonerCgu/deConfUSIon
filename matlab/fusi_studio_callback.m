@@ -1068,10 +1068,6 @@ function refreshDatasetDropdown()
             d = studio.datasets.(keys{i});
             if isstruct(d) && isfield(d,'datasetSortTime') && ~isempty(d.datasetSortTime)
                 sortVals(i) = d.datasetSortTime;
-            elseif isstruct(d) && isfield(d,'savedFile') && exist(d.savedFile,'file') == 2
-                q = dir(d.savedFile); sortVals(i) = q.datenum;
-            elseif isstruct(d) && isfield(d,'lazyFile') && exist(d.lazyFile,'file') == 2
-                q = dir(d.lazyFile); sortVals(i) = q.datenum;
             end
         catch
         end
@@ -1591,7 +1587,8 @@ function setProgramStatus(isReady)
     if isequal(getappdata(fig,'SegmentationRunning'),true),isReady=false;end
     lightWindows=getappdata(fig,'LightSuiteWorkspaces');
     if any(isgraphics(lightWindows)),isReady=false;end
-    if isequal(getappdata(fig,'LoadInProgress'),true)||isequal(getappdata(fig,'DatasetReadInProgress'),true),isReady=false;end
+    if isequal(getappdata(fig,'LoadInProgress'),true)||isequal(getappdata(fig,'DatasetReadInProgress'),true)|| ...
+            isequal(getappdata(fig,'ChopInProgress'),true),isReady=false;end
     statusState = guidata(fig);
     if ~isstruct(statusState) || ~isfield(statusState,'statusPanel'), return; end
     statusPanel = statusState.statusPanel;
@@ -1715,13 +1712,10 @@ function name = getDatasetDisplayName(studio, key)
     name = key;
     try
         d = studio.datasets.(key);
-        matFile = '';
         if isstruct(d)
-            if isfield(d,'lazyFile') && ~isempty(d.lazyFile), matFile = d.lazyFile; end
-            if isempty(matFile) && isfield(d,'savedFile') && ~isempty(d.savedFile), matFile = d.savedFile; end
-
             if isfield(d,'displayNameShort') && ~isempty(d.displayNameShort)
                 name = d.displayNameShort;
+                return;
             elseif isfield(d,'HUMOR_fullDisplayName') && ~isempty(d.HUMOR_fullDisplayName)
                 name = d.HUMOR_fullDisplayName;
             elseif isfield(d,'displayNameFull') && ~isempty(d.displayNameFull)
@@ -1730,7 +1724,7 @@ function name = getDatasetDisplayName(studio, key)
                 name = d.preprocDisplayName;
             end
 
-            name = deConfUSIon_display_short_name(name,d,matFile);
+            name = deConfUSIon_display_short_name(name,d,'');
         end
     catch
         name = key;
@@ -4381,20 +4375,6 @@ end
 %% =========================================================
 %  FIGURE CLEANUP HELPERS
 % =========================================================
-function safeCloseFigureHandle(S, fieldName)
-
-    try
-        if isstruct(S) && isfield(S, fieldName)
-            h = S.(fieldName);
-            if ~isempty(h) && ishghandle(h)
-                close(h);
-            end
-        end
-    catch
-    end
-end
-
-
 function closeNewFigures(figsBefore)
 
     try
@@ -4778,31 +4758,7 @@ end
 %  PATH HELPERS
 % =========================================================
 function startPath = studio_default_load_start_path(studio)
-    startPath = '';
-
-    driveRoot = ['Z:' filesep];
-    preferredRaw = fullfile(driveRoot,'fUS','Project_PACAP_AVATAR_SC','RawData','MPI_Data');
-    fallbackRaw  = fullfile(driveRoot,'fUS','Project_PACAP_AVATAR_SC','RawData');
-
-    if exist(preferredRaw,'dir') == 7
-        startPath = preferredRaw;
-        return;
-    end
-
-    if exist(fallbackRaw,'dir') == 7
-        startPath = fallbackRaw;
-        return;
-    end
-
-    try
-        if isstruct(studio) && isfield(studio,'loadedPath') && ~isempty(studio.loadedPath) && exist(studio.loadedPath,'dir') == 7
-            startPath = studio.loadedPath;
-            return;
-        end
-    catch
-    end
-
-    startPath = pwd;
+    startPath=fusiRecordingStartFolder(studio);
 end
 
 function [rawRoot, analysedRoot] = studio_auto_roots_from_input(inputPath)

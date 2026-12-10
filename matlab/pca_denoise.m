@@ -178,8 +178,10 @@ end
 newData.preprocessing = 'PCA denoise (V12 slice-aware)';
 newData.pcaicaSliceScope = st.scopeInfo;
 
-stats.qcFile = '';
-stats.qcGlobalMeanFile = '';
+zQC=[];
+if st.scopeInfo.sliceSpecific,zQC=st.scopeInfo.zIndex;end
+[stats.qcFile,stats.qcError]=fusiSaveStageTraceQC(saveRoot,'PCA',tag,dataIn,newData.I,TR,T0,1,zQC);
+stats.qcGlobalMeanFile = stats.qcFile;
 stats.qcMeanImageFile = '';
 reportApplyProgress(1,'PCA component removal complete.');
 

@@ -48,6 +48,11 @@ end
 if nargin < 4 || isempty(opts) || ~isstruct(opts)
     opts = struct();
 end
+if isfield(opts,'plotFolder') && ~isempty(opts.plotFolder)
+    plotFolder = opts.plotFolder;
+else
+    plotFolder = fusiQCFolder(qcFolder,'Motor');
+end
 
 if ~isempty(I)
     if ndims(I) ~= 3
@@ -121,6 +126,7 @@ if isempty(P)
     error('Motor cancelled.');
 end
 
+qcErrors = {};
 switch P.sourceMode
     case 1  % continuous
         if isempty(I)
@@ -128,18 +134,30 @@ switch P.sourceMode
         end
 
         [I3D_raw, recInfo, sourceInfo] = localBuildContinuousRaw(I, P);
-        localWriteContinuousRawQC(I, recInfo, qcFolder, TR);
+        try
+            localWriteContinuousRawQC(I, recInfo, plotFolder, TR);
+        catch ME
+            qcErrors{end+1} = ['Continuous input: ' ME.message];
+        end
 
     case 2  % split folder
         [I3D_raw, recInfo, sourceInfo] = localBuildSplitRaw(P);
-        localWriteSplitSourceQC(sourceInfo, qcFolder);
+        try
+            localWriteSplitSourceQC(sourceInfo, plotFolder);
+        catch ME
+            qcErrors{end+1} = ['Split input: ' ME.message];
+        end
 
     otherwise
         error('Unknown motor source mode.');
 end
 
 [I3D, procInfo] = localApplyCorrectionAndDespike(I3D_raw, recInfo, P);
-localWriteReconstructedQC(I3D, recInfo, procInfo, qcFolder, TR);
+try
+    localWriteReconstructedQC(I3D, recInfo, procInfo, plotFolder, TR);
+catch ME
+    qcErrors{end+1} = ['Reconstruction: ' ME.message];
+end
 
 motorInfo = struct();
 motorInfo.nSlices = recInfo.nSlices;
@@ -158,7 +176,11 @@ motorInfo.cycles = recInfo.nCycles;
 motorInfo.sourceMode = sourceInfo.mode;
 motorInfo.frameBasedReconstruction = true;
 motorInfo.timeIndependentCore = true;
-motorInfo.qcFolder = qcFolder;
+motorInfo.qcFolder = plotFolder;
+motorInfo.qcErrors = qcErrors;
+if ~isempty(qcErrors)
+    warning('deConfUSIon:MotorQC','Motor QC export incomplete: %s',strjoin(qcErrors,' | '));
+end
 
 % frame logic
 motorInfo.trimFrames = P.trimFrames;
@@ -207,6 +229,8 @@ try
     save(outFile, 'I3D', 'motorInfo', '-v7.3');
     fprintf('Saved reconstructed motor dataset: %s\n', outFile);
 catch ME
+    motorInfo.reconstructedMatFile = '';
+    motorInfo.reconstructedSaveError = ME.message;
     warning('Could not save reconstructed motor dataset: %s', ME.message);
 end
 
@@ -937,7 +961,7 @@ annotation('textbox', [0 0.96 1 0.03], ...
     'FontWeight', 'bold', ...
     'FontSize', 12,'Interpreter','none');
 
-saveas(fig, fullfile(qcFolder, 'motor_QC_continuous_raw.png'));
+fusiSaveQCPlot(fig,qcFolder,'motor_QC_continuous_raw.png');
 close(fig);
 
 end
@@ -989,7 +1013,7 @@ annotation('textbox', [0 0.96 1 0.03], ...
     'FontWeight', 'bold', ...
     'FontSize', 12,'Interpreter','none');
 
-saveas(fig, fullfile(qcFolder, 'motor_QC_split_source_blocks.png'));
+fusiSaveQCPlot(fig,qcFolder,'motor_QC_split_source_blocks.png');
 close(fig);
 
 end
@@ -1052,7 +1076,7 @@ annotation('textbox', [0 0.96 1 0.03], ...
     'FontWeight', 'bold', ...
     'FontSize', 12,'Interpreter','none');
 
-saveas(fig, fullfile(qcFolder, 'motor_QC_reconstructed.png'));
+fusiSaveQCPlot(fig,qcFolder,'motor_QC_reconstructed.png');
 close(fig);
 
 end

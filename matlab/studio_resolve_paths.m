@@ -56,11 +56,12 @@ P.scmSeriesDir  = fullfile(P.scmDir, 'Series');
 P.scmTcDir      = fullfile(P.scmDir, 'TimeCoursePNG');
 
 P.preprocRoot   = fullfile(analysedRoot, 'Preprocessing');
-P.qcImregdemonsDir = fullfile(P.preprocRoot, 'QC_imregdemons');
+P.qcRoot       = fullfile(analysedRoot, 'QC', 'MATLAB');
+P.qcImregdemonsDir = fullfile(P.qcRoot, 'Imregdemons');
 P.qcGabrielDir     = P.qcImregdemonsDir;
-P.qcDespikeDir  = fullfile(P.preprocRoot, 'QC_despike');
-P.qcFilterDir   = fullfile(P.preprocRoot, 'QC_filtering');
-P.qcScrubDir    = fullfile(P.preprocRoot, 'QC_scrubbing');
+P.qcDespikeDir  = fullfile(P.qcRoot, 'Despiking');
+P.qcFilterDir   = fullfile(P.qcRoot, 'Filtering');
+P.qcScrubDir    = fullfile(P.qcRoot, 'Scrubbing');
 
 P.groupDir      = fullfile(analysedRoot, 'GroupAnalysis');
 P.reg2dDir      = fullfile(analysedRoot, 'Registration2D');

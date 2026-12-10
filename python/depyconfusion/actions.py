@@ -61,16 +61,15 @@ class Actions(Workflows):
                          indent=2,default=str))
 
     def qc(self,requested=None):
-        from .qc import MODULES,dataset_folder,measure,review,save_plots
+        from .qc import MODULES,measure,report_folder,review,save_plots
         scan=self.current
         selected=requested or MODULES
         mask=self.mask
-        folder=None
-        if self.project:
-            index=self.active_index
-            label=self.datasets[index][0]
-            is_raw=index==0 and scan.units=="power" and not scan.info.get("history")
-            folder=dataset_folder(self.project.folder,"raw" if is_raw else label)/"png"
+        index=self.active_index
+        label=self.datasets[index][0]
+        is_raw=index==0 and scan.units=="power" and not scan.info.get("history")
+        dataset_label="raw" if is_raw else label
+        folder=report_folder(self.project.folder,"RecordingQC",dataset_label) if self.project else None
         def compute(report):
             report(None,"Measuring recording quality")
             result=measure(scan,mask,selected)
@@ -86,7 +85,7 @@ class Actions(Workflows):
             result,error=payload
             if folder:
                 self.log_event(f"QC export failed · {error}" if error else f"QC saved · {folder}")
-            review(self,scan,selected,result)
+            review(self,scan,selected,result,dataset_label)
         self.background("Measuring recording quality",compute,done,reportable=True,progress_title="Recording QC")
 
     def specific_qc(self):
@@ -112,16 +111,47 @@ class Actions(Workflows):
                 activebackground=colors[i%len(colors)],fg="white",activeforeground="white",selectcolor="#152633",
                 padx=8,pady=7,font=("Arial",12,"bold")).grid(row=i//2,column=i%2,sticky="ew",padx=5,pady=5)
 
-    def processed(self,label,fn,*,progress=False,staged=False):
-        project=self.project
-        reportable=progress or staged
+    def processed(self,label,fn,*,progress=False,staged=False,qc_key=None,qc_operation=None,
+                  after_save=None,project=None,reset=False,fit_maps=None):
+        project=project or self.project
+        source=self.current if qc_operation else None
+        if project and qc_operation:
+            qc_key="preprocessing"
+        reportable=progress or staged or bool(project and qc_operation)
         options={"reportable":True,"progress_title":label} if reportable else {}
         def process(report=None):
             if report:
                 report(None,label)
-            return fn(report) if staged else fn()
+            result=fn(report) if staged else fn()
+            if project and qc_operation:
+                from .qc import record_stage_qc
+                report(.96,"Saving QC plots")
+                record_stage_qc(project.folder,qc_operation,source,result)
+            return result
+        def display(result):
+            saved=()
+            if reset and project:
+                from .paths import results_in
+                saved=(stage for stage in results_in(project.folder) if stage!=path)
+            self.accept(result,label=label,project=project,reset=reset,saved=saved)
+            if fit_maps:
+                self.maps.update(fit_maps)
+                self.view.set(next(iter(fit_maps)))
+                self.refresh()
+            if qc_key:
+                if folder:=result.info.get(f"{qc_key}_qc_saved"):
+                    self.log_event(f"QC saved · {folder}")
+                    if qc_key=="frame":
+                        self.status.set("QC PNG and PDF saved · "+str(folder))
+                if detail:=result.info.get(f"{qc_key}_qc_error"):
+                    self.log_event(f"QC export failed · {detail}")
+                    self.status.set(f"QC export failed · {detail}")
         if project is None:
-            self.background(label,process,lambda s:self.accept(s,label=label),**options)
+            def preview(result):
+                display(result)
+                if after_save:
+                    after_save(result)
+            self.background(label,process,preview,**options)
             return
         import re
         from datetime import datetime
@@ -130,21 +160,21 @@ class Actions(Workflows):
         self.record_save(path,"saving")
         def compute(report=None):
             result=process(report)
-            if report:
+            if report and qc_key!="frame":
                 report(.98,"Saving processed recording")
             try:
-                io.save(path,result,{"dataset_label":np.array(label)})
+                extras={"dataset_label":np.array(label)}
+                if fit_maps:
+                    extras["fit_map_names"]=json.dumps(list(fit_maps))
+                    extras.update({f"map_{i}":m for i,m in enumerate(fit_maps.values())})
+                io.save(path,result,extras,
+                        progress=report if qc_key=="frame" else None)
             except (OSError,ValueError,TypeError) as exc:
                 return result,str(exc)
             return result,None
         def done(payload):
             result,error=payload
-            self.accept(result,label=label)
-            if label.startswith("Filter · "):
-                if folder:=result.info.get("filter_qc_saved"):
-                    self.log_event(f"QC saved · {folder}")
-                if detail:=result.info.get("filter_qc_error"):
-                    self.log_event(f"Filter QC export failed · {detail}")
+            display(result)
             if error:
                 self.record_save(path,"failed",error)
                 self.status.set(f"{label} is in memory. Save failed: {error}")
@@ -152,6 +182,8 @@ class Actions(Workflows):
                 self.stage_files[self.active_index]=path
                 self.refresh_dataset_choices(self.active_index)
                 self.record_save(path,"verified")
+                if after_save and not (qc_key and result.info.get(f"{qc_key}_qc_error")):
+                    after_save(result)
         def failed(exc):
             self.record_save(path,"failed",str(exc))
             self.error(exc)
@@ -183,7 +215,8 @@ class Actions(Workflows):
             ("Correction","Raw",("Raw","Additive","Scalar PSC")),("Frame despike threshold (0 disables)",0.)])
         if v:
             s=self.current
-            self.background("Reconstructing continuous motor scan",lambda:motor.continuous(s,*v),lambda result:self.accept(result,reset=True,project=self.project))
+            self.processed("Continuous motor reconstruction",lambda:motor.continuous(s,*v),
+                           progress=True,reset=True,qc_operation="Motor")
 
     def motor_split(self):
         p=filedialog.askdirectory(initialdir=self.dialog_dir('raw'),title="Folder with slice1_t001.mat, slice2_t001.mat, …")
@@ -192,22 +225,26 @@ class Actions(Workflows):
         v=self.ask("Reconstruct split motor blocks",[("Fallback frame interval (s)",""),("Initial baseline blocks per slice",0),
             ("Trim frames at each end",0),("Correction","Raw",("Raw","Additive","Scalar PSC")),("Frame despike threshold (0 disables)",0.)])
         if v:
-            from .paths import project_for,results_in,remember
-            def finish(scan):
-                project=project_for(p)
+            from .paths import project_for,remember
+            project=project_for(p)
+            def reconstruct():
+                scan=motor.split(p,float(v[0]) if v[0] else None,*v[1:])
                 project.prepare()
                 scan.info["analysis_folder"]=str(project.folder)
+                return scan
+            def finish(scan):
                 self.last_import=str(Path(p).parent)
                 remember(last_import=self.last_import)
-                self.accept(scan,reset=True,project=project,saved=results_in(project.folder))
-            self.background("Assembling motor blocks",lambda:motor.split(p,float(v[0]) if v[0] else None,*v[1:]),finish)
+            self.processed("Split motor reconstruction",reconstruct,progress=True,reset=True,
+                           project=project,after_save=finish,qc_operation="Motor")
 
     def resample(self):
         v=self.ask("Uniform time grid",[("Target interval (s)",self.current.tr)])
         if v:
             if v[0]>min(np.min(np.diff(self.current.clock(z))) for z in range(self.current.image.shape[2]))*1.00001:
                 raise ValueError("For downsampling, use block averaging. Choose an interval at most the shortest acquired interval.")
-            self.processed("Uniform time grid",lambda:pp.resample(self.current,v[0],True))
+            scan=self.current
+            self.processed("Uniform time grid",lambda:pp.resample(scan,v[0],True),qc_operation="TemporalInterpolation")
 
     def auto_mask(self):
         v=self.ask("Tissue mask",[("Intensity percentile (0 = Otsu)",0.),("Fill enclosed holes","Yes",("Yes","No"))])
@@ -236,7 +273,8 @@ class Actions(Workflows):
         if v:
             n,method,iters,mode=v
             volume=scan.mode=="3D probe" if mode=="Auto" else mode=="Volume"
-            self.processed("Imregdemons",lambda report:block_demons(scan,n,iters,reducer=method.lower(),volume=volume,progress=report),staged=True)
+            self.processed("Imregdemons",lambda report:block_demons(scan,n,iters,reducer=method.lower(),volume=volume,progress=report),
+                           staged=True,qc_operation="Imregdemons")
 
     def viewer_demons(self):
         from .presets import block_demons
@@ -248,10 +286,11 @@ class Actions(Workflows):
             raise ValueError("Frames per block and iterations must be positive.")
         if mode=="None":
             self.processed("Imregdemons",lambda report:spatial.motion(scan,"Demons",min(10,len(scan.time)),
-                           iterations,scan.mode=="3D probe",reference="median",progress=report),staged=True)
+                           iterations,scan.mode=="3D probe",reference="median",progress=report),
+                           staged=True,qc_operation="Imregdemons")
         else:
             self.processed("Imregdemons",lambda report:block_demons(scan,block,iterations,
-                           reducer=mode.lower(),progress=report),staged=True)
+                           reducer=mode.lower(),progress=report),staged=True,qc_operation="Imregdemons")
 
     def chop(self):
         s=self.current
@@ -292,19 +331,40 @@ class Actions(Workflows):
         v=self.ask("Translation registration",[("Mean reference frames",min(5,len(scan.time))),
                    ("Scope","Each slice",("Each slice","Volume"))])
         if v:
-            self.processed("Translation motion correction",lambda report:spatial.motion(scan,"Translation",v[0],volume=v[1]=="Volume",progress=report),staged=True)
+            self.processed("Translation motion correction",
+                lambda report:spatial.motion(scan,"Translation",v[0],volume=v[1]=="Volume",progress=report),
+                staged=True,qc_operation="Translation")
 
     def despike(self):
         v=self.ask("Voxel-wise despiking",[("Robust Z threshold",5.)])
         if v:
-            self.processed("MAD despiking",lambda report:pp.despike(self.current,v[0],progress=report),staged=True)
+            scan=self.current
+            self.processed("MAD despiking",lambda report:pp.despike(scan,v[0],progress=report),
+                           staged=True,qc_operation="Despiking")
 
     def scrub(self):
         v=self.ask("Frame scrubbing",[("Raw MAD threshold (0 = manual only)",2.5),
               ("Manual frames (1-based, comma-separated)",""),("Action","Interpolate",("Interpolate","Remove")),
               ("Metric","DVARS",("DVARS","Global signal")),("Interpolation","linear",("linear","nearest","cubic"))])
         if v:
-            self.processed("Scrub · "+v[2],lambda report:pp.scrub(self.current,v[0],v[2],numbers(v[1],int),v[3],self.mask,v[4],progress=report),staged=True)
+            scan,mask=self.current,self.mask
+            frames=numbers(v[1],int)
+            output=self.motion_qc_folder("Scrubbing")
+            self.processed("Scrub · "+v[2],
+                lambda report:pp.scrub(scan,v[0],v[2],frames,v[3],mask,v[4],progress=report,qc_folder=output),
+                staged=True,qc_key="frame")
+
+    def motion_qc_folder(self,operation):
+        from .qc import report_folder
+        if self.project:
+            root=self.project.folder
+        else:
+            selected=filedialog.askdirectory(parent=self.root,initialdir=self.dialog_dir(),
+                title="Choose the project folder for PNG and PDF QC reports")
+            if not selected:
+                return None
+            root=Path(selected)
+        return report_folder(root,operation)
 
     def filter_data(self):
         from .processing_dialogs import filter_dialog
@@ -313,18 +373,21 @@ class Actions(Workflows):
         if not setup:
             return
         values,save_qc=setup
-        project=self.project
-        def calculate():
-            result=pp.filtering(scan,*values)
-            if save_qc and project:
-                from .qc import save_filter_qc
-                try:
-                    folder=save_filter_qc(project.folder,scan,values,result)
-                    result.info["filter_qc_saved"]=str(folder)
-                except (OSError,ValueError) as exc:
-                    result.info["filter_qc_error"]=str(exc)
-            return result
-        self.processed("Filter · "+values[0],calculate,progress=True)
+        self.processed("Filter · "+values[0],lambda:self.filtered_stage(scan,values,save_qc),
+                       progress=True,qc_key="filter")
+
+    def filtered_stage(self,scan,values,save_qc=True):
+        result=pp.filtering(scan,*values)
+        result.info.pop("filter_qc_saved",None)
+        result.info.pop("filter_qc_error",None)
+        if save_qc and self.project:
+            from .qc import save_filter_qc
+            try:
+                folder=save_filter_qc(self.project.folder,scan,values,result)
+                result.info["filter_qc_saved"]=str(folder)
+            except (OSError,ValueError,RuntimeError) as exc:
+                result.info["filter_qc_error"]=str(exc)
+        return result
 
     def temporal_setup(self):
         from .processing_dialogs import temporal_dialog
@@ -334,17 +397,19 @@ class Actions(Workflows):
             return
         mode,seconds,frames,stat,chunk,tr=settings
         if mode=="Resample to a uniform clock":
-            self.processed(mode,lambda:pp.resample(scan,tr,True),progress=True)
+            self.processed(mode,lambda:pp.resample(scan,tr,True),qc_operation="TemporalInterpolation")
         elif mode=="Sliding temporal smoothing":
-            self.processed(mode,lambda:pp.smooth(scan,seconds,"Sliding mean",chunk),progress=True)
+            self.processed(mode,lambda:pp.smooth(scan,seconds,"Sliding mean",chunk),qc_operation="TemporalInterpolation")
         else:
-            self.processed("Block "+stat.lower(),lambda:pp.smooth(scan,frames*scan.tr,"Block "+stat.lower(),chunk),progress=True)
+            self.processed("Block "+stat.lower(),lambda:pp.smooth(scan,frames*scan.tr,"Block "+stat.lower(),chunk),
+                           qc_operation="TemporalInterpolation")
 
     def smooth(self):
         v=self.ask("Temporal smoothing",[("Window (s)",round(3*self.current.tr,5)),
                     ("Method","Sliding mean",("Sliding mean","Block mean","Block median"))])
         if v:
-            self.processed(v[1],lambda:pp.smooth(self.current,*v))
+            scan=self.current
+            self.processed(v[1],lambda:pp.smooth(scan,*v),qc_operation="TemporalInterpolation")
 
     def svd_review(self):
         self.decompose("SVD")
@@ -396,7 +461,7 @@ class Actions(Workflows):
                 trend=X@np.linalg.lstsq(X,y[ok].T,rcond=None)[0]
                 y[ok]-=(trend-trend[base].mean(0)).T
             return s.derive(out,{"drift":v})
-        self.processed("Drift · "+v[0],fit)
+        self.processed("Drift · "+v[0],fit,qc_operation="DriftCompensation")
 
     def task_glm(self):
         lo,hi=self.window_defaults()
@@ -409,22 +474,21 @@ class Actions(Workflows):
                 ("Custom nuisance CSV (optional)","")])
         if not v:
             return
+        scan=self.current
+        mask=self.mask
+        fit_maps={}
         def run():
-            keep=np.ones(len(self.current.time),bool)
+            keep=np.ones(len(scan.time),bool)
             ids=np.array(numbers(v[8],int),int)-1
             if np.any((ids<0)|(ids>=len(keep))):
                 raise ValueError("Censored frame outside recording.")
             keep[ids]=False
-            return analysis.glm(self.current,numbers(v[0]),numbers(v[1]),v[6:8],v[3],v[4],v[5],
+            corrected,maps,_=analysis.glm(scan,numbers(v[0]),numbers(v[1]),v[6:8],v[3],v[4],v[5],
                                 numbers(v[2]),np.loadtxt(v[10],delimiter=",",ndmin=2) if v[10] else None,
-                                keep,self.mask,contrast=numbers(v[9]) or None)
-        def done(result):
-            s,maps,designs=result
-            self.accept(s,label="Task GLM")
-            self.maps.update(maps)
-            self.view.set("Task 1 beta")
-            self.refresh()
-        self.background("Fitting task and nuisance",run,done)
+                                keep,mask,contrast=numbers(v[9]) or None)
+            fit_maps.update(maps)
+            return corrected
+        self.processed("Task GLM",run,fit_maps=fit_maps,qc_operation="TaskGLM")
 
     def compute_psc(self):
         lo,hi=self.window_defaults()
@@ -652,7 +716,11 @@ class Actions(Workflows):
         v=self.ask("Global intensity frame rejection",[("Sigma threshold",3.),
             ("Direction","Both",("Both","High","Low")),("Action","Interpolate",("Interpolate","Remove"))])
         if v:
-            self.processed("Frame rejection",lambda report:pp.reject_frames(self.current,*v,progress=report),staged=True)
+            scan=self.current
+            output=self.motion_qc_folder("FrameRejection")
+            self.processed("Frame rejection",
+                lambda report:pp.reject_frames(scan,*v,progress=report,qc_folder=output),
+                staged=True,qc_key="frame")
 
     def pacap(self):
         from .pacap import estimate
@@ -662,12 +730,13 @@ class Actions(Workflows):
              ("Strictness (0–3)",1),("Remove delayed contribution","Yes",("Yes","No")),
              ("Include transient injection artifacts","Yes",("Yes","No"))])
         if v:
-            def done(result):
-                self.accept(result[0],label="PACAP early protected")
-                self.maps.update(result[1])
-                self.view.set("Early amplitude (%)")
-                self.refresh()
-            self.background("Fitting PACAP response",lambda:estimate(self.current,v[:2],*v[2:5],v[5]=="Yes",v[6]=="Yes"),done)
+            scan=self.current
+            fit_maps={}
+            def fit():
+                corrected,maps=estimate(scan,v[:2],*v[2:5],v[5]=="Yes",v[6]=="Yes")
+                fit_maps.update(maps)
+                return corrected
+            self.processed("PACAP early protected",fit,fit_maps=fit_maps,qc_operation="DriftCompensation")
 
     def rebase(self):
         s=self.current

@@ -7,10 +7,9 @@ factor-model workspace; it does not recompute old analyses automatically.
 ## Where to click
 
 **Load List / Save List**, paired-injection **Load setup / Save setup**, and
-statistics-report exports start in
-`Z:\fUS\Project_PACAP_AVATAR_SC\Group_Analysis`. You can still select another
-folder. If the shared drive is unavailable, an existing local browse folder or
-the MATLAB working folder is used.
+statistics-report exports start in the configured group folder. Set it in
+MATLAB with `setpref('deConfUSIon','groupRoot',folder)`. The other starting
+locations are the current browse folder and the MATLAB working folder.
 
 - **Statistics / Export > Test**: the existing t-tests and ordinary one-way ANOVA,
   plus Welch ANOVA, rank-sum, signed-rank, Kruskal-Wallis, repeated-measures ANOVA

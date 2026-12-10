@@ -32,8 +32,9 @@ labels and technical interpretation.
 | Русский | [PDF](docs/deConfUSIon_User_Manual_ru.pdf) / [Word](docs/deConfUSIon_User_Manual_ru.docx) | [PDF](docs/deConfUSIon_User_Handbook_ru.pdf) / [Word](docs/deConfUSIon_User_Handbook_ru.docx) |
 | 简体中文 | [PDF](docs/deConfUSIon_User_Manual_zh.pdf) / [Word](docs/deConfUSIon_User_Manual_zh.docx) | [PDF](docs/deConfUSIon_User_Handbook_zh.pdf) / [Word](docs/deConfUSIon_User_Handbook_zh.docx) |
 
-The [deConfUSIon website](https://deconfusion.bloomyhake8.chatgpt.site)
-provides searchable guides and the same downloads.
+The [repository quick start](../README.md#try-a-recording) includes a synthetic
+recording you can open in either edition. Use the [Python guide](../python/README.md)
+for the native Python installation and feature coverage.
 
 The [7 November analysis additions](docs/Analysis_Controls_2026-11-07.md)
 document source-timed task GLMs, filled-outline masks, PCA inspection,
@@ -51,6 +52,10 @@ deConfUSIon
 If MATLAB is already in the `matlab/` folder, run `deConfUSIon` directly.
 The manuals were written when the MATLAB toolbox occupied the repository root.
 Use the `matlab/` folder as the toolbox directory for those examples.
+
+To set a shared recording directory, define the environment variable
+`DECONFUSION_RAW_ROOT` or use MATLAB's `setpref('deConfUSIon','rawRoot',folder)`.
+Without a configured root the chooser uses the last loaded folder or the current directory.
 
 The documented reference environment is **Windows with MATLAB R2023b**.
 Individual operations require their corresponding MATLAB products, including
@@ -329,6 +334,11 @@ The final array dimension is time: a 2D movie is `[Y X T]`, while a reconstructe
 motor stack or volumetric movie is `[Y X Z T]`. Sequential motor planes are not
 automatically simultaneous. Recheck analyzed TR after temporal reduction.
 
+Full QC and Specific QC save PNGs under `QC/MATLAB/RecordingQC/<dataset>/{dark,white}`.
+Preprocessing reports use `QC/MATLAB/<operation>/<run>/{dark,white}`. Frame
+Rejection and Scrubbing also save PDFs and a CSV of flagged volumes. Studio
+logs the report folder in the animal’s analysis directory.
+
 ### Mask shapes and smoothing for 3D probe data
 
 In **Mask Editor**, **AUTO MASK** opens a rectangular underlay or an elliptical
@@ -379,8 +389,9 @@ For a reproducible issue, record the source path, dimensions, TR, active
 toolbox version, exact action and complete MATLAB error. Use the
 [GitHub issue tracker](https://github.com/SonerCgu/deConfUSIon/issues).
 
-Developer tests, maintenance tools, historical reports and temporary build
-artifacts are maintained separately from this runtime distribution.
+Run the MATLAB regression suite from the combined repository root with
+`assertSuccess(runtests('matlab/tests'))`. The [Python guide](../python/README.md)
+includes the corresponding Python test command.
 
 Developed by **Soner Caner Cagun**, MPI for Biological Cybernetics.
 

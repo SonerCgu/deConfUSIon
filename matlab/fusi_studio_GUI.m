@@ -634,7 +634,9 @@ function modernButtonClick(hBtn)
     setappdata(fig,'StudioActionBusy',true);
     dd=findobj(fig,'Tag','datasetDropdown');
     if ~isempty(dd), set(dd,'Enable','off','BusyAction','cancel'); end
-    guard=onCleanup(@finishStudioAction); %#ok<NASGU>
+    guard=onCleanup(@()finishStudioAction(hBtn)); %#ok<NASGU>
+    set(ud.rect,'FaceColor',min(1,get(ud.rect,'FaceColor')+.12));
+    drawnow nocallbacks;
     try
         feval(ud.callback,hBtn,[]);
     catch ME
@@ -657,12 +659,16 @@ function modernButtonClick(hBtn)
     end
 end
 
-function finishStudioAction()
+function finishStudioAction(hBtn)
     if ~isgraphics(fig), return; end
     % Consume pending clicks while the guard is still set, not after unlock.
     drawnow;
     if ~isgraphics(fig), return; end
     setappdata(fig,'StudioActionBusy',false);
+    if isgraphics(hBtn)
+        buttonState=get(hBtn,'UserData');
+        setModernButtonEnabled(hBtn,buttonState.enabled);
+    end
     dd=findobj(fig,'Tag','datasetDropdown');
     if ~isempty(dd), set(dd,'Enable','on'); end
 end
@@ -970,23 +976,45 @@ function chopDataCallback(~,~)
     studio=guidata(fig);
     if ~studio.isLoaded, errordlg('Load data first.'); return; end
     cfg=Motion('chopdialog',fig); if isempty(cfg), return; end
+    setappdata(fig,'ChopInProgress',true);
+    chopGuard=onCleanup(@finishChop); %#ok<NASGU>
+    setProgramStatus(false);
+    set(fig,'Pointer','watch');
+    drawnow nocallbacks;
     try
-        data=getActiveData(); [newData,~]=Motion('chop',data,cfg(1),cfg(2));
+        data=getActiveData();
+        studio=guidata(fig);
+        [newData,~]=Motion('chop',data,cfg(1),cfg(2));
         suffix=sprintf('_cut_%gs_start_%gs_end_%s',cfg(1),cfg(2),datestr(now,'yyyymmdd_HHMMSS'));
         suffix=strrep(suffix,'.','p');
         fullName=[getCurrentNamingStem(studio) suffix];
         keyName=makeSafeKey(fullName,studio.datasets);
         newData.displayNameFull=fullName; newData.preprocDisplayName=fullName;
         newData.HUMOR_fullDisplayName=fullName; newData.datasetSortTime=now;
+        newData.displayNameShort=deConfUSIon_display_short_name(fullName,newData,'');
         newData.sourceDatasetKey=studio.activeDataset; newData.isLazy=false;
         savePath=deConfUSIon_safe_preproc_save_path(fullfile(studio.exportPath,'Preprocessing'),fullName,keyName,'cut');
         newData.savedFile=savePath; newData.lazyFile=savePath;
         payload=struct('newData',newData,'displayNameFull',fullName,'preprocDisplayName',fullName,'datasetSortTime',newData.datasetSortTime);
-        DataIO('save',savePath,payload);
+        progress=deConfUSIon_ui('progress','Saving cut dataset');
+        progressGuard=onCleanup(@()deConfUSIon_ui('progressclose',progress)); %#ok<NASGU>
+        set(progress,'CloseRequestFcn',@(~,~)[]);
+        set(findall(progress,'Style','pushbutton'),'Visible','off');
+        deConfUSIon_ui('progressupdate',progress,0,'Writing and verifying cut dataset...');
+        DataIO('save',savePath,payload,@(fraction,message)deConfUSIon_ui('progressupdate',progress,fraction,message));
         studio.datasets.(keyName)=newData; studio.activeDataset=keyName;
         studio.pipeline.preprocDone=true; guidata(fig,studio); refreshDatasetDropdown();
         addLog(['Cut dataset saved: ' fullName]);
     catch ME, errordlg(ME.message,'Chop data'); addLog(['Chop data failed: ' ME.message]); end
+end
+
+function finishChop()
+    if ~isgraphics(fig), return; end
+    rmappdata(fig,'ChopInProgress');
+    set(fig,'Pointer','arrow');
+    state=guidata(fig);
+    setProgramStatus(isstruct(state) && isfield(state,'isLoaded') && state.isLoaded);
+    drawnow nocallbacks;
 end
 
 %% =========================================================
@@ -1003,20 +1031,19 @@ function loadDataCallback(~,~,selectedFile,loadOptions)
         end
     end
     setappdata(fig,'LoadInProgress',true);
-    previousStudio=fusiRebaseMovedStudioFiles(guidata(fig));
+    previousStudio=guidata(fig);
     setappdata(fig,'LoadTransaction',struct('previousStudio',previousStudio,'committed',false));
     % finishLoad is a sibling callback, not nested in this callback. MATLAB
     % destroys nested local variables before invoking some onCleanup paths.
     loadGuard=onCleanup(@finishLoad); %#ok<NASGU>
     studio = previousStudio;
 
-    startPath = studio_default_load_start_path(studio);
-
     % An explicit file supports scripted imports through this same GUI
     % transaction, including the normal timing/output confirmation dialog.
     if nargin>=3 && ~isempty(selectedFile)
         [path,stem,ext]=fileparts(char(selectedFile));path=[path filesep];file=[stem ext];
     else
+        startPath = studio_default_load_start_path(studio);
         [file,path] = uigetfile( ...
             {'*.mat;*.nii;*.nii.gz','fUSI / fMRI data (*.mat, *.nii, *.nii.gz)'}, ...
             'Select fUSI / fMRI time-series dataset', startPath);
@@ -1044,8 +1071,12 @@ function loadDataCallback(~,~,selectedFile,loadOptions)
         progressGuard=onCleanup(@()deConfUSIon_ui('progressclose',loadProgress)); %#ok<NASGU>
         setappdata(fig,'StudioLoadProgress',loadProgress);
         setProgramStatus(false);set(fig,'Pointer','watch');
-        deConfUSIon_ui('progressupdate',loadProgress,.01,'Finishing previous analysis saves...');
+        deConfUSIon_ui('progressupdate',loadProgress,.01,'Checking previous analysis paths...');
+        previousStudio=fusiRebaseMovedStudioFiles(previousStudio);
+        setappdata(fig,'LoadTransaction',struct('previousStudio',previousStudio,'committed',false));
+        deConfUSIon_ui('progressupdate',loadProgress,.02,'Finishing previous analysis saves...');
         DataIO('flushstudio',previousStudio);
+        studio=previousStudio;
     catch ME
         if strcmp(ME.identifier,'deConfUSIon:ProcessingCancelled')
             addLog('Load cancelled. Previous dataset preserved.');return;
@@ -1291,6 +1322,11 @@ studio.meta.pscPath = pscFolder;
         guidata(fig, studio);
         transaction=getappdata(fig,'LoadTransaction'); transaction.committed=true;
         setappdata(fig,'LoadTransaction',transaction);
+        try
+            setpref('fusi_studio','lastLoadPath',fileparts(fullInputFile));
+        catch ME
+            warning('deConfUSIon:RecordingPreference','Could not remember the recording folder: %s',ME.message);
+        end
 
         unlockAllButtons();
         refreshDatasetDropdown();
@@ -1403,8 +1439,8 @@ opts.useTimestampSubfolder = false;
     data = getActiveData();
 
     try
-        qc_fusi(data, studio.meta, studio.exportPath, opts);
-        addLog(['FULL QC completed. Saved under: QC\' opts.datasetTag]);
+        qcFolder=qc_fusi(data, studio.meta, studio.exportPath, opts);
+        addLog(['FULL QC completed. White and dark PNGs saved: ' qcFolder]);
         studio.pipeline.qcDone = true;
         guidata(fig, studio);
     catch ME
@@ -1472,8 +1508,8 @@ opts.useTimestampSubfolder = false;
     data = getActiveData();
 
     try
-        qc_fusi(data, studio.meta, studio.exportPath, opts);
-        addLog(['Selected QC completed. Saved under: QC\' opts.datasetTag]);
+        qcFolder=qc_fusi(data, studio.meta, studio.exportPath, opts);
+        addLog(['Selected QC completed. White and dark PNGs saved: ' qcFolder]);
         studio.pipeline.qcDone = true;
         guidata(fig, studio);
     catch ME
@@ -1822,8 +1858,7 @@ function imregdemonsCallback(~,~)
     opts.showQC = cfg.showQC;
     opts.tag = ['imregdemons_' ts];
     opts.exportPath = studio.exportPath;
-    opts.qcDir = fullfile(studio.exportPath, 'Preprocessing', ...
-        sprintf('imregdemons_QC_%s_nsub%d', blockMethod, nsub));
+    opts.qcDir = fusiQCFolder(studio.exportPath,'Imregdemons',opts.tag);
 
     % Optional metadata for auto-detection inside imregdemons_preprocess
     try
@@ -2490,90 +2525,64 @@ function frameRateCallback(~,~)
         return;
     end
 
-    % Cleanup old lingering QC windows first
-    closeLingeringQCFigures();
-
-    data = getActiveData();
-    frameCfg=[];
-    try, if isappdata(fig,'motionCorrectionConfig'), frameCfg=getappdata(fig,'motionCorrectionConfig'); end, catch, end
-
-    addLog('Running Frame-rate QC (ORIGINAL)...');
+    addLog('Measuring global intensity for frame rejection...');
     setProgramStatus(false);
-    drawnow;
-
-    QC_before = struct();
-    QC_after  = struct();
-
+    drawnow nocallbacks;
     try
-        qcOpts=struct();
-        if isstruct(frameCfg) && isfield(frameCfg,'frameSigma'), qcOpts.sigmaThreshold=frameCfg.frameSigma; end
-        if isstruct(frameCfg) && isfield(frameCfg,'frameDirection'), qcOpts.direction=frameCfg.frameDirection; end
-        frameStep=[];
-        if isappdata(fig,'deconf_std_workflow_step'),frameStep=getappdata(fig,'deconf_std_workflow_step');end
+        data = getActiveData();
+        studio = guidata(fig);
+        setProgramStatus(false);
+        k=3; direction='both'; showFigure=true;
+        frameCfg=getappdata(fig,'motionCorrectionConfig');
+        if isstruct(frameCfg)
+            if isfield(frameCfg,'frameSigma'), k=frameCfg.frameSigma; end
+            if isfield(frameCfg,'frameDirection'), direction=frameCfg.frameDirection; end
+        end
+        frameStep=getappdata(fig,'deconf_std_workflow_step');
         if isstruct(frameStep)&&isfield(frameStep,'name')&&strcmpi(frameStep.name,'Frame Rejection')
             if isfield(frameStep,'frameSigma')&&isscalar(frameStep.frameSigma)&&isfinite(frameStep.frameSigma)
-                qcOpts.sigmaThreshold=frameStep.frameSigma;qcOpts.direction='both';
+                k=frameStep.frameSigma; direction='both';
             end
             if isfield(frameStep,'frameShowQC')&&isscalar(frameStep.frameShowQC)&&isfinite(frameStep.frameShowQC)
-                qcOpts.showFigure=logical(frameStep.frameShowQC);
+                showFigure=logical(frameStep.frameShowQC);
             end
         end
-        QC_before = frameRateQC(data.I, data.TR, 'ORIGINAL', false, qcOpts);
+        if ~(isscalar(k)&&isfinite(k)&&k>0),k=3;end
+        opts=struct('sigmaThreshold',k,'direction',direction,'computeOnly',true);
+        QC_before=frameRateQC(data.I,data.TR,'ORIGINAL',false,opts);
+        clock=(0:numel(QC_before.outliers)-1)*data.TR;
+        for field={'sourceTsec','tsec'}
+            if ~isfield(data,field{1}),continue;end
+            candidate=double(data.(field{1})); candidate=candidate(:);
+            if numel(candidate)==numel(clock) && all(isfinite(candidate)) && all(diff(candidate)>0)
+                clock=candidate;
+                break;
+            end
+        end
         addLog(sprintf('Original rejected: %.2f %%', QC_before.rejPct));
-
-        qcFolder = fullfile(studio.exportPath,'QC','FrameRate');
-        if ~exist(qcFolder,'dir')
-            mkdir(qcFolder);
-        end
-
-        ts = datestr(now,'yyyymmdd_HHMMSS');
-
-        try
-            if isfield(QC_before,'figIntensity') && ishghandle(QC_before.figIntensity)
-                deConfUSIon_save_qc_png_white(QC_before.figIntensity, ...
-                    fullfile(qcFolder,['FrameRate_ORIGINAL_Intensity_Rejection_' ts '.png']));
-            end
-            if isfield(QC_before,'figRejected') && ishghandle(QC_before.figRejected) && (~isfield(QC_before,'figIntensity') || ~isequal(QC_before.figRejected,QC_before.figIntensity))
-                deConfUSIon_save_qc_png_white(QC_before.figRejected, ...
-                    fullfile(qcFolder,['FrameRate_ORIGINAL_Rejected_' ts '.png']));
-            end
-        catch
-        end
-
-        safeCloseFigureHandle(QC_before, 'figIntensity');
-        safeCloseFigureHandle(QC_before, 'figRejected');
-        closeLingeringQCFigures();
-
-        choice = 'Yes'; % Patch 24: frame rejection auto-confirmed
-
-        if ~strcmp(choice,'Yes')
-            addLog('Interpolation skipped.');
-            setProgramStatus(true);
-            return;
-        end
-
         addLog('Interpolating rejected volumes...');
-        Iclean = interpolateRejectedVolumes(data.I, QC_before.outliers);
+        Iclean=interpolateRejectedVolumes(data.I,QC_before.outliers);
 
-        addLog('Running Frame-rate QC (INTERPOLATED)...');
-        QC_after = frameRateQC(Iclean, data.TR, 'INTERPOLATED', false, qcOpts);
+        after=QC_before.globalIntensity;
+        changed=find(QC_before.outliers);
+        after(changed)=fusiFrameSignal(Iclean,changed);
+        opts.globalIntensity=after;
+        QC_after=frameRateQC([],data.TR,'INTERPOLATED',false,opts);
         addLog(sprintf('After interpolation rejected: %.2f %%', QC_after.rejPct));
-
+        qcFolder=fusiQCFolder(studio.exportPath,'FrameRejection');
         try
-            if isfield(QC_after,'figIntensity') && ishghandle(QC_after.figIntensity)
-                deConfUSIon_save_qc_png_white(QC_after.figIntensity, ...
-                    fullfile(qcFolder,['FrameRate_INTERPOLATED_Intensity_Rejection_' ts '.png']));
+            fusiSaveFrameQCComparison(qcFolder,clock,QC_before.globalIntensity,k,direction,QC_after.globalIntensity);
+            addLog(['Before/after frame QC saved: ' qcFolder]);
+            if showFigure
+                preview=figure('Name','Frame rejection | Before and after','NumberTitle','off', ...
+                    'Color',[.063 .082 .110],'Position',[100 120 1100 460]);
+                ax=axes(preview,'Position',[0 0 1 1]);
+                image(ax,imread(fullfile(qcFolder,'dark','before_after_frame_qc.png')));
+                axis(ax,'image','off');
             end
-            if isfield(QC_after,'figRejected') && ishghandle(QC_after.figRejected) && (~isfield(QC_after,'figIntensity') || ~isequal(QC_after.figRejected,QC_after.figIntensity))
-                deConfUSIon_save_qc_png_white(QC_after.figRejected, ...
-                    fullfile(qcFolder,['FrameRate_INTERPOLATED_Rejected_' ts '.png']));
-            end
-        catch
+        catch ME_qc
+            addLog(['Frame QC export failed: ' ME_qc.message]);
         end
-
-        safeCloseFigureHandle(QC_after, 'figIntensity');
-        safeCloseFigureHandle(QC_after, 'figRejected');
-        closeLingeringQCFigures();
 
         newData = data;
         newData.I = Iclean;
@@ -2606,7 +2615,7 @@ function frameRateCallback(~,~)
                 preprocDisplayName = fullName;
                 try, datasetSortTime = newData.datasetSortTime; catch, datasetSortTime = now; end
                 studio.datasets.(keyName) = newData;
-                DataIO('save',savePath,struct('newData',newData,'displayNameFull',displayNameFull,'preprocDisplayName',preprocDisplayName,'datasetSortTime',datasetSortTime));
+                saveMotionDataset(savePath,struct('newData',newData,'displayNameFull',displayNameFull,'preprocDisplayName',preprocDisplayName,'datasetSortTime',datasetSortTime));
                 addLog(['Saved and verified -> ' savePath]);
 
         guidata(fig, studio);
@@ -2615,12 +2624,6 @@ function frameRateCallback(~,~)
         addLog(['Frame-rate rejection validated -> ' fullName]);
 
     catch ME
-        safeCloseFigureHandle(QC_before, 'figIntensity');
-        safeCloseFigureHandle(QC_before, 'figRejected');
-        safeCloseFigureHandle(QC_after,  'figIntensity');
-        safeCloseFigureHandle(QC_after,  'figRejected');
-        closeLingeringQCFigures();
-
         addLog(['Frame-rate ERROR: ' ME.message]);
         errordlg(ME.message,'Frame-rate Failure');
     end
@@ -2639,18 +2642,18 @@ function scrubbingCallback(~,~)
         return;
     end
 
-    data = getActiveData();
-    motionCfg=[];
-    try, if isappdata(fig,'motionCorrectionConfig'), motionCfg=getappdata(fig,'motionCorrectionConfig'); end, catch, end
-
     addLog('Running scrubbing...');
     setProgramStatus(false);
     drawnow;
 
     ts = datestr(now,'yyyymmdd_HHMMSS');
-    tag = ['scrub_' ts];
+    tag = ['scrub_' datestr(now,'yyyymmdd_HHMMSS_FFF')];
 
     try
+        data=getActiveData();
+        studio=guidata(fig);
+        setProgramStatus(false);
+        motionCfg=getappdata(fig,'motionCorrectionConfig');
         [outI, stats] = scrubbing(data.I, data.TR, studio.exportPath, tag, motionCfg);
 if isempty(outI) || ...
         (isstruct(stats) && isfield(stats,'cancelled') && stats.cancelled)
@@ -2698,7 +2701,7 @@ fullName = [baseStem '_scrub_' methKey '_' interpKey '_' ts];
                 preprocDisplayName = fullName;
                 try, datasetSortTime = newData.datasetSortTime; catch, datasetSortTime = now; end
                 studio.datasets.(keyName) = newData;
-                DataIO('save',savePath,struct('newData',newData,'displayNameFull',displayNameFull,'preprocDisplayName',preprocDisplayName,'datasetSortTime',datasetSortTime));
+                saveMotionDataset(savePath,struct('newData',newData,'displayNameFull',displayNameFull,'preprocDisplayName',preprocDisplayName,'datasetSortTime',datasetSortTime));
                 addLog(['Saved and verified -> ' savePath]);
 
         guidata(fig, studio);
@@ -2714,6 +2717,8 @@ fullName = [baseStem '_scrub_' methKey '_' interpKey '_' ts];
         end
 
         addLog(sprintf('Scrubbing done: %s + %s | flagged=%g (%.2f%%)', methKey, interpKey, nFlag, pct));
+        if isfield(stats,'qcFolder'), addLog(['Scrubbing QC PNGs and PDFs saved: ' stats.qcFolder]); end
+        if isfield(stats,'qcError'), addLog(['Scrubbing QC export failed: ' stats.qcError]); end
         addLog(['Saved dataset -> ' fullName]);
 
     catch ME
@@ -2722,6 +2727,14 @@ fullName = [baseStem '_scrub_' methKey '_' interpKey '_' ts];
     end
 
     setProgramStatus(true);
+end
+
+function saveMotionDataset(path,payload)
+    progress=deConfUSIon_ui('progress','Saving motion-corrected recording');
+    guard=onCleanup(@()deConfUSIon_ui('progressclose',progress)); %#ok<NASGU>
+    set(progress,'CloseRequestFcn',@(~,~)[]);
+    set(findall(progress,'Style','pushbutton'),'Visible','off');
+    DataIO('save',path,payload,@(fraction,message)deConfUSIon_ui('progressupdate',progress,fraction,message));
 end
 
 %% =========================================================
@@ -2762,6 +2775,7 @@ function stepMotorCallback(~,~)
 
         % HUMOR_STUDIO_MOTOR_PASS_FOLDER_PATCH_V2
         motorOpts = struct();
+        motorOpts.plotFolder = fusiQCFolder(studio.exportPath,'Motor');
         try
             motorOpts.rawFolder = studio.loadedPath;
         catch
@@ -2826,6 +2840,7 @@ function stepMotorCallback(~,~)
             addLog(['[Standardized] Motor preset warning: ' ME_std_motor.message]);
         end
         [I3D, motorInfo] = motor(data.I, data.TR, qcFolder, motorOpts);
+        addLog(['Motor QC saved: ' motorInfo.qcFolder]);
 
         newData = data;
         newData.I = I3D;
@@ -2879,6 +2894,14 @@ function stepMotorCallback(~,~)
         addLog(sprintf('Slices: %d | Volumes per slice: %d | Minutes per slice: %.2f', ...
             motorInfo.nSlices, motorInfo.volumesPerSlice, motorInfo.minutesPerSlice));
         addLog(['Motor reconstruction complete -> ' fullName]);
+        if ~isempty(motorInfo.qcErrors)
+            addLog(['Motor QC export incomplete: ' strjoin(motorInfo.qcErrors,' | ')]);
+        else
+            addLog(['Motor QC saved -> ' motorInfo.qcFolder]);
+        end
+        if isfield(motorInfo,'reconstructedSaveError')
+            addLog(['Additional motor MAT export failed: ' motorInfo.reconstructedSaveError]);
+        end
 
     catch ME
         refreshDatasetDropdown();
@@ -2933,7 +2956,9 @@ function despikeCallback(~,~)
         end
 
         if isfield(stats,'qcFile') && ~isempty(stats.qcFile)
-            addLog(['Despike QC saved: ' stats.qcFile]);
+            addLog(['Despike QC saved: ' fileparts(fileparts(stats.qcFile))]);
+        elseif isfield(stats,'qcError') && ~isempty(stats.qcError)
+            addLog(['Despike QC export failed: ' stats.qcError]);
         end
 
         newData = data;
@@ -3114,7 +3139,9 @@ function svdClutterCallback(~,~)
             svdStats.cutoffPercent,svdStats.nRejected,svdStats.nFrames, ...
             svdStats.scope,svdStats.centerMode));
         addLog(['Saved and verified -> ' savePath]);
-        if isfield(svdStats,'qcFile') && ~isempty(svdStats.qcFile)
+        if isfield(svdStats,'qcError')
+            addLog(['SVD data processed. QC export failed: ' svdStats.qcError]);
+        elseif isfield(svdStats,'qcFile') && ~isempty(svdStats.qcFile)
             addLog(['SVD QC saved -> ' svdStats.qcFile]);
         end
 
@@ -3283,6 +3310,8 @@ function driftCompensationCallback(~,~)
 
         if isfield(stats,'qcFile') && ~isempty(stats.qcFile)
             addLog(['Drift QC saved: ' stats.qcFile]);
+        elseif isfield(stats,'qcError') && ~isempty(stats.qcError)
+            addLog(['Drift QC export failed: ' stats.qcError]);
         end
 
         newData = data;
@@ -3556,7 +3585,14 @@ function temporalSmoothingCallback(~,~)
 
         preFolder = fullfile(studio.exportPath,'Preprocessing');
 
-                savePath = deConfUSIon_safe_preproc_save_path(preFolder, fullName, keyName, 'tsmooth');
+        blockSize=1;
+        if strcmp(opts.mode,'block') || stats.nVolsOut<stats.nVolsIn,blockSize=stats.winVol;end
+        [stats.qcFile,stats.qcError]=fusiSaveStageTraceQC(studio.exportPath,'TemporalInterpolation', ...
+            fullName,data,newData.I,data.TR,stats.nVolsOut,blockSize,[]);
+        newData.temporalSmoothing=stats;
+        if isfield(newData,'subsampling') && blockSize>1,newData.subsampling=stats;end
+        logStageTraceQC(stats);
+        savePath = deConfUSIon_safe_preproc_save_path(preFolder, fullName, keyName, 'tsmooth');
         newData.savedFile = savePath;
         newData.lazyFile = savePath;
         displayNameFull = fullName;
@@ -3581,6 +3617,14 @@ end
 %% =========================================================
 %  MODERN TEMPORAL SMOOTHING / SUBSAMPLING POPUP
 % =========================================================
+function logStageTraceQC(stats)
+    if isfield(stats,'qcError') && ~isempty(stats.qcError)
+        addLog(['Preprocessing QC export failed: ' stats.qcError]);
+    elseif isfield(stats,'qcFile') && ~isempty(stats.qcFile)
+        addLog(['Preprocessing QC saved -> ' fileparts(fileparts(stats.qcFile))]);
+    end
+end
+
 function cfg = showTemporalSmoothSubsampleDialog(data)
 
     cfg = struct();
@@ -4179,6 +4223,7 @@ end
         newData.datasetSortTime = now;
         newData.sourceDatasetKey = studio.activeDataset;
                 newData.pcaStats = stats;
+                logStageTraceQC(stats);
                 datasetSortTime = now;
                 newData.datasetSortTime = datasetSortTime;
                 preFolder = fullfile(studio.exportPath,'Preprocessing');
@@ -4251,6 +4296,7 @@ end
         newData.datasetSortTime = now;
         newData.sourceDatasetKey = studio.activeDataset;
                 newData.icaStats = stats;
+                logStageTraceQC(stats);
                 datasetSortTime = now;
                 newData.datasetSortTime = datasetSortTime;
                 preFolder = fullfile(studio.exportPath,'Preprocessing');
@@ -4613,7 +4659,9 @@ function filteringCallback(~,~)
 
         addLog(['Filtering complete -> ' fullName]);
 
-        if isfield(stats,'qcFolder') && ~isempty(stats.qcFolder)
+        if isfield(stats,'qcErrors') && ~isempty(stats.qcErrors)
+            addLog(['Filtering data saved. QC export incomplete: ' strjoin(stats.qcErrors,' | ')]);
+        elseif isfield(stats,'qcFolder') && ~isempty(stats.qcFolder)
             addLog(['Filtering QC saved -> ' stats.qcFolder]);
         end
 

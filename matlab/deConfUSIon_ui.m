@@ -86,12 +86,14 @@ if isstruct(D)
     if isfield(D,'datasetSortTime') && isscalar(D.datasetSortTime) && isfinite(D.datasetSortTime) && D.datasetSortTime>500000
         stamp=datestr(D.datasetSortTime,'dd/mm/yy');
     end
-    for key={'savedFile','lazyFile','sourceFile','loadedFile'}
-        if isfield(D,key{1}) && ischar(D.(key{1})) && exist(D.(key{1}),'file')==2, path=D.(key{1}); break; end
+    if isempty(stamp) && ~hadStamp
+        for key={'savedFile','lazyFile','sourceFile','loadedFile'}
+            if isfield(D,key{1}) && ischar(D.(key{1})) && exist(D.(key{1}),'file')==2, path=D.(key{1}); break; end
+        end
     end
 end
 if isempty(path), path=fallbackFile; end
-if isempty(stamp) && ~isempty(path) && exist(path,'file')==2
+if isempty(stamp) && ~hadStamp && ~isempty(path) && exist(path,'file')==2
     if ispc
         try
             d=System.IO.File.GetCreationTime(path); stamp=char(d.ToString('dd/MM/yy'));

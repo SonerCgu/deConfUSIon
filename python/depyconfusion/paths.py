@@ -6,7 +6,6 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-LAB_RAW = Path("Z:/fUS/Project_PACAP_AVATAR_SC/RawData")
 STUDIO_DIRS = ("QC", "Preprocessing", "Visualization", "Registration", "Registration2D", "PSC")
 RESULT_DIRS = ("Preprocessing", "P", "PSC", "PSC/P")
 
@@ -37,8 +36,10 @@ def recording_identity(name, path=None, info=None):
     return animal,scan_id
 
 
-def recording_start(last=None, raw=LAB_RAW):
-    for folder in (raw/"MPI_Data", raw, last, Path.cwd()):
+def recording_start(last=None, raw=None):
+    root=raw or os.environ.get("DECONFUSION_RAW_ROOT")
+    preferred=(Path(root).expanduser()/"MPI_Data",Path(root).expanduser()) if root else ()
+    for folder in (*preferred,last,Path.cwd()):
         if folder and Path(folder).is_dir():
             return Path(folder)
     return Path.home()

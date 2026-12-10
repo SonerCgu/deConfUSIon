@@ -1428,7 +1428,7 @@ set(fig,'CloseRequestFcn',@cleanup);
 
         startPath = pwd;
 
-        dcuRoot = getpref('deConfUSIon','analysedRoot','Z:\fUS\Project_PACAP_AVATAR_SC\AnalysedData');
+        dcuRoot = getpref('deConfUSIon','analysedRoot','');
         if ispc && ~isempty(dcuRoot) && exist(dcuRoot,'dir') == 7
             startPath = dcuRoot;
         elseif ~ispc && ~isempty(dcuRoot)

@@ -9994,7 +9994,7 @@ function meta = deriveGroupBundleMetaLocal()
             if ~isempty(tokA), meta.animalID=sanitizeName(tokA{1}); end
         end
         if isempty(meta.animalID)
-            % PACAP/RGRO style: RGRO_260512_1024_MM_B6J_1005 -> 1005
+            % Example recording folder: Study_200101_demo_0001 -> 0001
             tokA = regexpi(s,'[A-Za-z]+[_\-]\d{6}[_\-]\d{3,6}[_\-][A-Za-z]+[_\-][A-Za-z0-9]+[_\-](\d{3,6})(?:[_\-.\\\/ ]|$)','tokens','once');
             if ~isempty(tokA), meta.animalID=sanitizeName(tokA{1}); end
         end

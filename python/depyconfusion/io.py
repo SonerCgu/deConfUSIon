@@ -442,7 +442,7 @@ def preview(scan,progress):
     return mean,traces
 
 
-def save(path, scan, extras=None):
+def save(path, scan, extras=None, *, progress=None):
     path = Path(path)
     meta = dict(name=scan.name,mode=scan.mode,units=scan.units,info=scan.info)
     arrays = dict(image=scan.image,time=scan.time,affine=scan.affine,metadata=json.dumps(meta))
@@ -451,11 +451,16 @@ def save(path, scan, extras=None):
     if scan.power_underlay is not None:
         arrays["power_underlay"]=scan.power_underlay
     arrays.update(extras or {})
+    path.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent,delete=False,suffix=".npz") as tmp:
         name = tmp.name
     try:
         from zipfile import ZipFile
+        if progress:
+            progress(None,"Writing the processed recording")
         np.savez(name,**arrays)
+        if progress:
+            progress(None,"Verifying the saved recording")
         with ZipFile(name) as archive:
             damaged=archive.testzip()
             if damaged or set(archive.namelist())!={key+".npy" for key in arrays}:

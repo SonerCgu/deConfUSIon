@@ -106,7 +106,10 @@ end
 if inputWas3D, newData.I = reshape(Iout4,[Y0 X0 T0]); else, newData.I = Iout4; end
 newData.preprocessing = 'ICA denoise (V12 slice-aware)';
 newData.pcaicaSliceScope = st.scopeInfo;
-stats.qcFile = ''; stats.qcGlobalMeanFile = ''; stats.qcMeanImageFile = '';
+zQC=[];
+if st.scopeInfo.sliceSpecific,zQC=st.scopeInfo.zIndex;end
+[stats.qcFile,stats.qcError]=fusiSaveStageTraceQC(saveRoot,'ICA',tag,dataIn,newData.I,TR,T0,1,zQC);
+stats.qcGlobalMeanFile = stats.qcFile; stats.qcMeanImageFile = '';
 
     function st = computeICA(scopeInfo)
         if scopeInfo.sliceSpecific && Z0 > 1

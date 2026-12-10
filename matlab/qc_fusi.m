@@ -1,4 +1,4 @@
-function qc_fusi(data, meta, exportPath, opts)
+function qcBase=qc_fusi(data, meta, exportPath, opts)
 % qc_fusi -- fUSI Studio QC engine (MATLAB 2017b)
 % ============================================================
 % Keeps existing QC plots and ADDS paper-style / Python-style QC:
@@ -16,9 +16,8 @@ function qc_fusi(data, meta, exportPath, opts)
 %   - Optional atlas region reliability summary
 %
 % Output folders:
-%   exportPath/QC/<datasetTag>/png
-%   exportPath/QC/<datasetTag>/mat
-%   optionally: /QC/<datasetTag>/<timestamp>/...
+%   exportPath/QC/MATLAB/RecordingQC/<datasetTag>/{white,dark,mat}
+%   optionally: /QC/MATLAB/RecordingQC/<datasetTag>/<timestamp>/...
 %
 % Inputs:
 %   data.I  : 3D [Y X T] or 4D [Y X Z T]
@@ -148,11 +147,11 @@ fprintf('[QC] Data size: %d x %d x %d x %d  (TR=%.4g s)  dataset=%s\n', ...
     ny,nx,nz,T,TR,opts.datasetTag);
 
 % ------------------ output dirs ------------------
-qcBase = fullfile(exportPath,'QC', datasetTagSafe);
+qcBase = fusiQCFolder(exportPath,'RecordingQC',datasetTagSafe);
 if opts.useTimestampSubfolder
     qcBase = fullfile(qcBase, datestr(now,'yyyymmdd_HHMMSS'));
 end
-pngDir = fullfile(qcBase,'png');
+pngDir = qcBase;
 matDir = fullfile(qcBase,'mat');
 ensureDir(pngDir);
 ensureDir(matDir);
@@ -242,8 +241,7 @@ if opts.burst
     ylabel('Count');
     title('BurstRatio histogram (brain)');
 
-    saveas(fig,fullfile(pngDir,'QC_burst_ratio.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_burst_ratio.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_burst_ratio.png');
     close(fig);
 
     fig = figure('Color','w','Position',[140 140 1100 380]);
@@ -254,19 +252,15 @@ if opts.burst
     xlabel('Volume');
     ylabel('Burst coverage (fraction of brain voxels)');
     title('Burst coverage over time (fraction voxels > THbursterror*baseline)');
-    saveas(fig,fullfile(pngDir,'QC_burst_coverage.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_burst_coverage.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_burst_coverage.png');
     close(fig);
 
     burst.has = true;
     burst.noisyFrac = noisyFrac;
     burst.burstCoverage = burstCoverage;
 
-    try
-        save(fullfile(matDir,'qc_burst.mat'), ...
-            'baselineVol','maxVol','burstRatio','noisyVoxelMask','noisyFrac','burstCoverage','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_burst.mat'), ...
+        'baselineVol','maxVol','burstRatio','noisyVoxelMask','noisyFrac','burstCoverage','-v7.3');
 end
 
 maskInd = find(maskUse(:));
@@ -277,9 +271,16 @@ maskInd = find(maskUse(:));
 g = maskedGlobalMean_streaming(I, nd, maskInd, T);
 t = (0:T-1) * TR;
 
+if opts.framerate
+    frame=frameRateQC(I,TR,'Current dataset',false,struct('showProgress',false,'showFigure',false));
+    fusiSaveQCPlot(frame.figCombined,pngDir,'QC_frame_rate.png');
+    close(frame.figCombined);
+end
+
 % ============================================================
 % 3) Frequency QC
 % ============================================================
+
 if opts.frequency
     fprintf('[QC] Frequency QC...\n');
     g0 = detrendSafe(double(g(:)));
@@ -287,14 +288,12 @@ if opts.frequency
 
     fig = figure('Color','w','Position',[120 120 900 420]);
     plotPSD(f, Pxx, [0 2], 'Frequency QC (0-2 Hz)');
-    saveas(fig,fullfile(pngDir,'QC_frequency.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_frequency.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_frequency.png');
     close(fig);
 
     fig = figure('Color','w','Position',[140 140 900 420]);
     plotPSD(f, Pxx, [0 0.1], 'Frequency QC (0-0.1 Hz)');
-    saveas(fig,fullfile(pngDir,'QC_frequency_0p1Hz.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_frequency_0p1Hz.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_frequency_0p1Hz.png');
     close(fig);
 end
 
@@ -375,15 +374,11 @@ if opts.spatial
     ylabel('Count');
     title(sprintf('tSNR histogram (masked)  THSNR=%.1f  ACCEPT=%d', opts.THSNR, acceptSNR));
 
-    saveas(fig,fullfile(pngDir,'QC_spatial_tSNR.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_spatial_tSNR.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_spatial_tSNR.png');
     close(fig);
 
-    try
-        save(fullfile(matDir,'qc_spatial_maps.mat'), ...
-            'meanImg','stdImg','cvImg','tsnr','global_tSNR','acceptSNR','baseIdx','sigIdx','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_spatial_maps.mat'), ...
+        'meanImg','stdImg','cvImg','tsnr','global_tSNR','acceptSNR','baseIdx','sigIdx','-v7.3');
 end
 
 % ============================================================
@@ -430,15 +425,11 @@ if opts.temporal
     xlabel('Time (s)');
     grid on;
 
-    saveas(fig,fullfile(pngDir,'QC_temporal.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_temporal.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_temporal.png');
     close(fig);
 
-    try
-        save(fullfile(matDir,'qc_temporal_values.mat'), ...
-            'g','rGS','DVARS','spikes','spikeThr','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_temporal_values.mat'), ...
+        'g','rGS','DVARS','spikes','spikeThr','-v7.3');
 end
 
 % ============================================================
@@ -478,10 +469,9 @@ if opts.stability
     stem(axReject, 1:numel(rejected), double(rejected), 'filled', 'LineWidth',1.2, 'Marker','o', 'MarkerSize',3);
     ylim(axReject,[-0.15 1.15]);
     set(axReject,'YTick',[0 1],'YTickLabel',{'Accepted','Rejected'});
-    xlabel(axReject,'Volume','Color','k','FontWeight','bold');
+    xlabel(axReject,'Acquired volume (index)','Color','k','FontWeight','bold');
     ylabel(axReject,'Frame status','Color','k','FontWeight','bold');
-    title(axReject,'Rejected volumes over time','Color','k','FontWeight','bold');
-    deConfUSIon_style_rejected_qc_axis(gca);
+    title(axReject,sprintf('Flagged volumes (%.1f%%) | %s',rejPercent,interpretation),'FontWeight','bold');
     grid(axReject,'on');
     set(axReject,'Color','w','XColor','k','YColor','k','FontSize',11,'LineWidth',1.0,'Box','on');
 
@@ -489,26 +479,15 @@ if opts.stability
     plot(gNorm,'k','LineWidth',1.2);
     hold on;
     xl = xlim;
-    plot(xl,[thrU thrU],'r','LineWidth',2);
-    plot(xl,[thrL thrL],'r','LineWidth',2);
+    plot(xl,[thrU thrU],'--','Color',[.74 .26 .23],'LineWidth',1);
+    plot(xl,[thrL thrL],'--','Color',[.74 .26 .23],'LineWidth',1);
     xlim(xl);
-    xlabel('Volume');
+    xlabel('Acquired volume (index)');
     ylabel('Normalized global intensity');
-    title('Global signal stability');
+    title(sprintf('Global signal stability | Limits %.3f to %.3f',thrL,thrU));
     grid on;
 
-    txt = sprintf(['Threshold: [%.3f , %.3f]\n' ...
-                   'Rejected volumes: %.2f%%\n' ...
-                   'Interpretation: %s'], ...
-                   thrL, thrU, rejPercent, interpretation);
-
-    annotation(fig,'textbox',[0.63 0.18 0.32 0.22], ...
-        'String',txt, ...
-        'FitBoxToText','on', ...
-        'BackgroundColor',[1 1 1], ...
-        'EdgeColor',[0 0 0]);
-
-    deConfUSIon_save_qc_png_white(fig, fullfile(pngDir,'QC_stability_trace.png'));
+    fusiSaveQCPlot(fig,pngDir,'QC_stability_trace.png');
     close(fig);
 
     fig = figure('Color','w','Position',[240 240 900 420]);
@@ -521,15 +500,11 @@ if opts.stability
     title(sprintf('Stability histogram (Rejected %.2f%%)', rejPercent));
     xlabel('Normalized global intensity');
     ylabel('Count');
-    saveas(fig,fullfile(pngDir,'QC_stability_hist.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_stability_hist.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_stability_hist.png');
     close(fig);
 
-    try
-        save(fullfile(matDir,'qc_stability.mat'), ...
-            'sigma','thrU','thrL','rejPercent','rejected','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_stability.mat'), ...
+        'sigma','thrU','thrL','rejPercent','rejected','-v7.3');
 end
 
 % ============================================================
@@ -563,14 +538,10 @@ if opts.motion
     xlabel('Volume');
     grid on;
 
-    saveas(fig,fullfile(pngDir,'QC_motion_COM.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_motion_COM.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_motion_COM.png');
     close(fig);
 
-    try
-        save(fullfile(matDir,'qc_motion_COM.mat'),'dx','dy','dz','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_motion_COM.mat'),'dx','dy','dz','-v7.3');
 end
 
 % ============================================================
@@ -635,15 +606,11 @@ if opts.cnr
         'FontSize',13,'FontWeight','bold');
     axis off;
 
-    saveas(fig,fullfile(pngDir,'QC_CNR.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_CNR.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_CNR.png');
     close(fig);
 
-    try
-        save(fullfile(matDir,'qc_cnr.mat'), ...
-            'CNRv','globalCNR','acceptCNR','baseIdx','stimIdx','thrP','label','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_cnr.mat'), ...
+        'CNRv','globalCNR','acceptCNR','baseIdx','stimIdx','thrP','label','-v7.3');
 end
 
 % ============================================================
@@ -685,14 +652,10 @@ if opts.commonmode
         'FontSize',13,'FontWeight','bold');
     axis off;
 
-    saveas(fig,fullfile(pngDir,'QC_common_mode.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_common_mode.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_common_mode.png');
     close(fig);
 
-    try
-        save(fullfile(matDir,'qc_common_mode.mat'),'cmPortion','acceptCM','cmInfo','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_common_mode.mat'),'cmPortion','acceptCM','cmInfo','-v7.3');
 end
 
 % ============================================================
@@ -761,8 +724,7 @@ if opts.outlierframes
     ylabel('Count');
     title(sprintf('Line profile histogram  sigmaLower=%.4f', sigmaLower));
 
-    saveas(fig,fullfile(pngDir,'QC_outlier_lineframes.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_outlier_lineframes.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_outlier_lineframes.png');
     close(fig);
 
     if opts.outlierReplace
@@ -772,12 +734,9 @@ if opts.outlierframes
 
         if opts.saveOutlierCorrectedData
             outFile = fullfile(matDir,'qc_outlier_corrected_data.mat');
-            try
-                save(outFile,'Icorr','outlierMask','thrOut','rejectedFrac','rejectedPerLine','-v7.3');
-                outlierInfo.correctedDataSaved = true;
-                outlierInfo.correctedDataFile = outFile;
-            catch
-            end
+            save(outFile,'Icorr','outlierMask','thrOut','rejectedFrac','rejectedPerLine','-v7.3');
+            outlierInfo.correctedDataSaved = true;
+            outlierInfo.correctedDataFile = outFile;
         end
 
         % Quick comparison figure
@@ -793,17 +752,13 @@ if opts.outlierframes
         ylabel('Global mean');
         legend({'Original','Corrected'});
         title('Outlier correction preview: original vs corrected global mean');
-        saveas(fig,fullfile(pngDir,'QC_outlier_correction_preview.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_outlier_correction_preview.png')); catch, end
+        fusiSaveQCPlot(fig,pngDir,'QC_outlier_correction_preview.png');
         close(fig);
     end
 
-    try
-        save(fullfile(matDir,'qc_outlier_lineframes.mat'), ...
-            'outlierMask','lineProfile','lineProfileNorm','thrOut', ...
-            'rejectedFrac','rejectedPerLine','sigmaLower','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_outlier_lineframes.mat'), ...
+        'outlierMask','lineProfile','lineProfileNorm','thrOut', ...
+        'rejectedFrac','rejectedPerLine','sigmaLower','-v7.3');
 end
 
 % ============================================================
@@ -864,20 +819,13 @@ if opts.reliability
     regionSummary = [];
     lowRegions = {};
     if ~isempty(opts.reliabilityAtlas)
-        try
-            [regionSummary, lowRegions] = summarizeReliabilityByAtlas( ...
-                reliabilityMap, opts.reliabilityAtlas, opts.reliabilityThreshold, ...
-                opts.reliabilityRegionIDs, opts.reliabilityRegionAcronyms);
-            reliabilityInfo.regionSummary = regionSummary;
-            reliabilityInfo.lowReliabilityRegions = lowRegions;
-
-            if ~isempty(regionSummary)
-                try
-                    writetable(regionSummary, fullfile(matDir,'qc_reliability_region_summary.csv'));
-                catch
-                end
-            end
-        catch
+        [regionSummary, lowRegions] = summarizeReliabilityByAtlas( ...
+            reliabilityMap, opts.reliabilityAtlas, opts.reliabilityThreshold, ...
+            opts.reliabilityRegionIDs, opts.reliabilityRegionAcronyms);
+        reliabilityInfo.regionSummary = regionSummary;
+        reliabilityInfo.lowReliabilityRegions = lowRegions;
+        if ~isempty(regionSummary)
+            writetable(regionSummary, fullfile(matDir,'qc_reliability_region_summary.csv'));
         end
     end
 
@@ -914,8 +862,7 @@ if opts.reliability
         'FontSize',12, 'FontWeight','bold', 'VerticalAlignment','top');
     axis off;
 
-    saveas(fig,fullfile(pngDir,'QC_reliability.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_reliability.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_reliability.png');
     close(fig);
 
     fig = figure('Color','w','Position',[140 140 900 420]);
@@ -929,16 +876,12 @@ if opts.reliability
     xlabel('Reliability');
     ylabel('Count');
     title(sprintf('Reliability histogram (%s)', relSource));
-    saveas(fig,fullfile(pngDir,'QC_reliability_hist.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_reliability_hist.png')); catch, end
+    fusiSaveQCPlot(fig,pngDir,'QC_reliability_hist.png');
     close(fig);
 
-    try
-        save(fullfile(matDir,'qc_reliability.mat'), ...
-            'reliabilityMap','completeMap','unreliableMask','unreliableFrac', ...
-            'relSource','nRelSamples','lowRegions','-v7.3');
-    catch
-    end
+    save(fullfile(matDir,'qc_reliability.mat'), ...
+        'reliabilityMap','completeMap','unreliableMask','unreliableFrac', ...
+        'relSource','nRelSamples','lowRegions','-v7.3');
 end
 
 % ============================================================
@@ -1013,17 +956,13 @@ text(ax, 0.02, 0.92, txt, ...
     'Interpreter','none');
 
 drawnow;
-saveas(fig,fullfile(pngDir,'QC_summary.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_summary.png')); catch, end
+fusiSaveQCPlot(fig,pngDir,'QC_summary.png');
 close(fig);
 
-try
-    save(fullfile(matDir,'qc_summary.mat'), ...
-        'acceptBurst','acceptSNR','acceptCNR','acceptCM','acceptAll', ...
-        'global_tSNR','globalCNR','cmPortion','burstNoisyFrac', ...
-        'outlierInfo','reliabilityInfo','-v7.3');
-catch
-end
+save(fullfile(matDir,'qc_summary.mat'), ...
+    'acceptBurst','acceptSNR','acceptCNR','acceptCM','acceptAll', ...
+    'global_tSNR','globalCNR','cmPortion','burstNoisyFrac', ...
+    'outlierInfo','reliabilityInfo','-v7.3');
 
 % ============================================================
 % 13) PCA QC (AUTO CLOSE; no CloseRequestFcn)
@@ -1056,27 +995,33 @@ if opts.pca
 
     X = bsxfun(@minus, X, mean(X,1));
 
-    nComp = min([25, Tp, 250]);
-
-    try
-        [~, score, ~, ~, explained] = pca(double(X), 'NumComponents', nComp, 'Algorithm','svd');
-    catch ME
-        warning('[QC] PCA failed: %s', ME.message);
-        explained = [];
-        score = [];
+    nComp = min([25, Tp-1, size(X,2)]);
+    score = zeros(Tp,0);
+    explained = zeros(0,1);
+    if nComp > 0 && any(X(:))
+        if exist('pca','file')==2 && license('test','Statistics_Toolbox')
+            [~,score,~,~,explained] = pca(double(X),'NumComponents',nComp,'Algorithm','svd');
+            nComp = min([nComp,size(score,2),numel(explained)]);
+        else
+            % An economy SVD on the centred data gives PCA without the optional toolbox.
+            [U,S,~] = svd(double(X),'econ');
+            singular = diag(S);
+            explained = 100 * singular.^2 / sum(singular.^2);
+            score = U(:,1:nComp) .* singular(1:nComp)';
+        end
+    else
         nComp = 0;
     end
 
     if nComp > 0
         figVar = figure('Color','w','Position',[100 100 650 420]);
         plot(1:nComp, explained(1:nComp), 'ko-','LineWidth',1.2,'MarkerFaceColor','k');
-        xlim([1 nComp]);
+        xlim([0.5 nComp+0.5]);
         xlabel('Component');
         ylabel('Explained Variance (%)');
         title('PCA Explained Variance');
         grid on;
-        saveas(figVar,fullfile(pngDir,'QC_pca_variance.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_pca_variance.png')); catch, end
+        fusiSaveQCPlot(figVar,pngDir,'QC_pca_variance.png');
         close(figVar);
 
         figGrid = figure('Color','w','Position',[100 100 1200 800]);
@@ -1094,15 +1039,19 @@ if opts.pca
             'EdgeColor','none','HorizontalAlignment','center',...
             'FontWeight','bold','FontSize',12);
 
-        saveas(figGrid,fullfile(pngDir,'QC_pca_components_grid.png'));
-    try, deConfUSIon_force_png_white_background(fullfile(pngDir,'QC_pca_components_grid.png')); catch, end
+        fusiSaveQCPlot(figGrid,pngDir,'QC_pca_components_grid.png');
         close(figGrid);
 
-        try
-            save(fullfile(matDir,'qc_pca.mat'), 'explained','score','nComp','ind','tIdx','-v7.3');
-        catch
-        end
+    else
+        figVar = figure('Visible','off','Color','w');
+        axis off;
+        text(.5,.5,'PCA requires at least two frames and temporal variance.', ...
+            'Units','normalized','HorizontalAlignment','center');
+        fusiSaveQCPlot(figVar,pngDir,'QC_pca_variance.png');
+        fusiSaveQCPlot(figVar,pngDir,'QC_pca_components_grid.png');
+        close(figVar);
     end
+    save(fullfile(matDir,'qc_pca.mat'), 'explained','score','nComp','ind','tIdx','-v7.3');
 end
 
 fprintf('[QC] Done. PNGs saved to: %s\n', pngDir);
@@ -1773,222 +1722,3 @@ function [summaryTable, lowRegions] = summarizeReliabilityByAtlas(reliabilityMap
 end
 
 end
-
-%% ------------------------------------------------------------------------
-%% Integrated helper from deConfUSIon_force_png_white_background.m on 09-Jun-2026 16:52:19
-%% Original file archived in backups/deConfUSIon_phase6_fast_cleanup_*/integrated_helpers
-%% ------------------------------------------------------------------------
-
-function deConfUSIon_force_png_white_background(varargin)
-% Disabled. Previous alpha post-processing could turn PNGs fully white.
-% White background is now handled directly before print/save.
-return;
-end
-
-
-
-%% ------------------------------------------------------------------------
-%% Integrated helper from deConfUSIon_save_qc_png_white.m on 09-Jun-2026 16:52:19
-%% Original file archived in backups/deConfUSIon_phase6_fast_cleanup_*/integrated_helpers
-%% ------------------------------------------------------------------------
-
-function deConfUSIon_save_qc_png_white(fig, outFile)
-% Save QC figure as true RGB PNG with white background.
-% Avoids MATLAB saveas/print transparency and dark-margin issues.
-
-if nargin < 1 || isempty(fig) || ~ishghandle(fig), return; end
-if nargin < 2 || isempty(outFile), return; end
-
-try
-    outDir = fileparts(outFile);
-    if ~isempty(outDir) && exist(outDir,'dir') ~= 7
-        mkdir(outDir);
-    end
-catch
-end
-
-isRejected = false;
-try
-    nm = lower(char(get(fig,'Name')));
-    if ~isempty(strfind(nm,'rejected')), isRejected = true; end
-catch
-end
-try
-    if ~isempty(strfind(lower(outFile),'rejected')), isRejected = true; end
-catch
-end
-
-% Make the actual visible figure white before screenshot export.
-try
-    figure(fig);
-    set(fig,'Visible','on');
-    set(fig,'Units','pixels');
-    scr = get(0,'ScreenSize');
-    W = min(1500, max(1200, scr(3)-180));
-    if isRejected
-        H = min(800, max(680, scr(4)-200));
-    else
-        H = min(760, max(650, scr(4)-200));
-    end
-    set(fig,'Position',[60 60 W H]);
-    set(fig,'Color',[1 1 1]);
-    set(fig,'InvertHardcopy','off');
-    set(fig,'PaperPositionMode','auto');
-catch
-end
-
-% Make all containers white.
-try
-    objs = findall(fig);
-    for i = 1:numel(objs)
-        h = objs(i);
-        try
-            if isprop(h,'BackgroundColor')
-                set(h,'BackgroundColor',[1 1 1]);
-            end
-        catch
-        end
-    end
-catch
-end
-
-% Style axes and labels.
-try
-    axs = findall(fig,'Type','axes');
-    for a = 1:numel(axs)
-        ax = axs(a);
-        try
-            set(ax,'Units','normalized');
-            set(ax,'Color',[1 1 1]);
-            set(ax,'XColor',[0 0 0],'YColor',[0 0 0],'ZColor',[0 0 0]);
-            set(ax,'GridColor',[0.75 0.75 0.75]);
-            set(ax,'FontSize',13,'FontWeight','bold','LineWidth',1.3,'Box','on');
-            set(get(ax,'XLabel'),'Color',[0 0 0],'FontWeight','bold','FontSize',15);
-            set(get(ax,'YLabel'),'Color',[0 0 0],'FontWeight','bold','FontSize',15);
-            set(get(ax,'Title'),'Color',[0 0 0],'FontWeight','bold','FontSize',17);
-            if isRejected
-                set(ax,'Position',[0.12 0.19 0.84 0.68]);
-                ylim(ax,[-0.15 1.15]);
-                set(ax,'YTick',[0 1],'YTickLabel',{'Accepted','Rejected'});
-                xlabel(ax,'Time (s)','Color',[0 0 0],'FontWeight','bold','FontSize',15);
-                ylabel(ax,'Frame status','Color',[0 0 0],'FontWeight','bold','FontSize',15);
-                title(ax,'Rejected volumes over time','Color',[0 0 0],'FontWeight','bold','FontSize',17);
-            end
-        catch
-        end
-    end
-catch
-end
-
-% Text/annotation objects black on white.
-try
-    objs = findall(fig);
-    for i = 1:numel(objs)
-        h = objs(i);
-        try
-            if isprop(h,'Color')
-                typ = '';
-                try, typ = lower(char(get(h,'Type'))); catch, end
-                if strcmp(typ,'text')
-                    set(h,'Color',[0 0 0]);
-                    set(h,'FontWeight','bold');
-                end
-            end
-            if isprop(h,'LineWidth')
-                lw = get(h,'LineWidth');
-                if isempty(lw) || lw < 1.8, set(h,'LineWidth',1.8); end
-            end
-            if isprop(h,'MarkerSize')
-                ms = get(h,'MarkerSize');
-                if isempty(ms) || ms < 5, set(h,'MarkerSize',5); end
-            end
-        catch
-        end
-    end
-catch
-end
-
-drawnow;
-pause(0.10);
-
-% Save actual RGB pixels. This removes transparency completely.
-try
-    fr = getframe(fig);
-    imwrite(fr.cdata,outFile,'png');
-catch
-    try
-        print(fig,outFile,'-dpng','-r150');
-    catch
-    end
-end
-end
-
-
-
-%% ------------------------------------------------------------------------
-%% Integrated helper from deConfUSIon_style_rejected_qc_axis.m on 09-Jun-2026 16:52:20
-%% Original file archived in backups/deConfUSIon_phase6_fast_cleanup_*/integrated_helpers
-%% ------------------------------------------------------------------------
-
-function deConfUSIon_style_rejected_qc_axis(ax)
-% Make rejected-volume QC axes readable in GUI and saved PNG.
-if nargin < 1 || isempty(ax) || ~ishghandle(ax)
-    ax = gca;
-end
-try
-    fig = ancestor(ax,'figure');
-    set(fig,'Color','w','InvertHardcopy','off');
-    set(fig,'PaperPositionMode','auto');
-    set(fig,'Units','pixels');
-    pos = get(fig,'Position');
-    if numel(pos) == 4
-        pos(3) = max(pos(3),1400);
-        pos(4) = max(pos(4),760);
-        set(fig,'Position',pos);
-    end
-catch
-end
-try
-    set(ax,'Units','normalized');
-    set(ax,'Position',[0.11 0.18 0.84 0.70]);
-    set(ax,'LooseInset',[0.06 0.06 0.04 0.06]);
-    set(ax,'Color','w');
-    set(ax,'XColor','k','YColor','k','ZColor','k');
-    set(ax,'GridColor',[0.72 0.72 0.72]);
-    set(ax,'FontSize',13,'FontWeight','bold','LineWidth',1.4,'Box','on');
-    ylim(ax,[-0.15 1.15]);
-    set(ax,'YTick',[0 1],'YTickLabel',{'Accepted','Rejected'});
-    xlabel(ax,'Time (s)','Color','k','FontSize',15,'FontWeight','bold');
-    ylabel(ax,'Frame status','Color','k','FontSize',15,'FontWeight','bold');
-    title(ax,'Rejected volumes over time','Color','k','FontSize',17,'FontWeight','bold');
-    grid(ax,'on');
-catch
-end
-try
-    hs = findall(ax);
-    for i = 1:numel(hs)
-        h = hs(i);
-        if isprop(h,'LineWidth')
-            try
-                lw = get(h,'LineWidth');
-                if isempty(lw) || lw < 2.0
-                    set(h,'LineWidth',2.0);
-                end
-            catch
-            end
-        end
-        if isprop(h,'MarkerSize')
-            try
-                ms = get(h,'MarkerSize');
-                if isempty(ms) || ms < 5
-                    set(h,'MarkerSize',5);
-                end
-            catch
-            end
-        end
-    end
-catch
-end
-drawnow;
-end
-

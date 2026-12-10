@@ -234,15 +234,12 @@ if unstable, error('Filtering:Unstable','Filter poles are unstable. Reduce order
 % -------------------------------------------------------------------------
 % QC folder
 % -------------------------------------------------------------------------
-qcFolder = fullfile(exportPath,'Preprocessing','QC_filtering');
-if opts.saveQC && ~exist(qcFolder,'dir')
-    mkdir(qcFolder);
-end
-
-tag = opts.tag;
+qcFolder = fusiQCFolder(exportPath,'Filtering',opts.tag);
 freqRespFile = '';
 globalMeanFile = '';
 spectrumFile = '';
+qcErrors = {};
+figResp = []; fig1 = []; fig2 = [];
 
 % -------------------------------------------------------------------------
 % Frequency response QC
@@ -263,12 +260,12 @@ if opts.saveQC
         ylabel('Final amplitude gain');
         title([methodName ' - final zero-phase magnitude response']);
         grid on;
-        freqRespFile = fullfile(qcFolder, ['QC_filtering_FrequencyResponse_' tag '.png']);
-        safePrintPng(figResp, freqRespFile);
-        close(figResp);
+        freqRespFile = fusiSaveQCPlot(figResp,qcFolder,'QC_filtering_FrequencyResponse.png');
     catch ME
+        qcErrors{end+1} = ['frequency response: ' ME.message];
         warning('Could not save filtering frequency response QC: %s', ME.message);
     end
+    if isgraphics(figResp),close(figResp);end
 end
 
 % -------------------------------------------------------------------------
@@ -387,12 +384,12 @@ if opts.saveQC
         legend('Before','After');
         title('Filtering QC - Global Mean, Mean Restored');
         grid on;
-        globalMeanFile = fullfile(qcFolder, ['QC_filtering_GlobalMean_' tag '.png']);
-        safePrintPng(fig1, globalMeanFile);
-        close(fig1);
+        globalMeanFile = fusiSaveQCPlot(fig1,qcFolder,'QC_filtering_GlobalMean.png');
     catch ME
+        qcErrors{end+1} = ['global mean: ' ME.message];
         warning('Could not save filtering global mean QC: %s', ME.message);
     end
+    if isgraphics(fig1),close(fig1);end
 end
 
 % -------------------------------------------------------------------------
@@ -419,12 +416,12 @@ if opts.saveQC
         legend('Before','After');
         title('Filtering QC - Spectrum');
         grid on;
-        spectrumFile = fullfile(qcFolder, ['QC_filtering_Spectrum_' tag '.png']);
-        safePrintPng(fig2, spectrumFile);
-        close(fig2);
+        spectrumFile = fusiSaveQCPlot(fig2,qcFolder,'QC_filtering_Spectrum.png');
     catch ME
+        qcErrors{end+1} = ['spectrum: ' ME.message];
         warning('Could not save filtering spectrum QC: %s', ME.message);
     end
+    if isgraphics(fig2),close(fig2);end
 end
 
 % -------------------------------------------------------------------------
@@ -475,7 +472,11 @@ stats.usedSinglePassFallback = useSinglePassFallback;
 stats.minFiltFiltFramesRecommended = minFiltLen + 1;
 stats.b = b;
 stats.a = a;
-stats.qcFolder = qcFolder;
+stats.qcFolder = '';
+stats.qcErrors = qcErrors;
+if ~isempty(freqRespFile) || ~isempty(globalMeanFile) || ~isempty(spectrumFile)
+    stats.qcFolder = qcFolder;
+end
 stats.qcFrequencyResponseFile = freqRespFile;
 stats.qcGlobalMeanFile = globalMeanFile;
 stats.qcSpectrumFile = spectrumFile;
@@ -539,15 +540,6 @@ end
 end
 
 
-
-function safePrintPng(figHandle, fileName)
-try
-    set(figHandle,'PaperPositionMode','auto');
-    print(figHandle, fileName, '-dpng', '-r220');
-catch
-    saveas(figHandle, fileName);
-end
-end
 
 function stats = makeSkipStats(tStart, opts, TR, dims, timeDim, nt, origClass, reason)
 Fs = 1 / TR;

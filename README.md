@@ -1,31 +1,66 @@
 # deConfUSIon
 
-Functional ultrasound (fUSI) analysis tools for single-slice 2D, step-motor 2D and 3D probe recordings.
+deConfUSIon is a desktop toolbox for analysing reconstructed functional ultrasound (fUSI) recordings. Inspect power Doppler movies, review acquisition quality, correct artefacts and measure regional signal changes. Both editions work with single 2D slices, sequential step-motor acquisitions and volumetric 3D probes.
 
-| Toolbox | Start | Documentation |
+| Choose an edition | Start here | What you need |
 | --- | --- | --- |
-| **deConfUSIon · MATLAB** | In MATLAB, open the repository root and run the commands below. | [MATLAB setup and manuals](matlab/README.md) |
-| **deConfUSIon · Python** | On Windows, double-click **Start deConfUSIon for Python.cmd** in the Python folder. | [Python setup](python/README.md) · [One-page guide](python/docs/Quick-start.pdf) |
+| **deConfUSIon · MATLAB** | [Installation, manuals and toolbox requirements](matlab/README.md) | MATLAB desktop. The reference environment is Windows with R2023b. Some analyses require additional MATLAB products. |
+| **deConfUSIon · Python** | [Installation and feature coverage](python/README.md) · [One-page quick start](python/docs/Quick-start.pdf) | Desktop Python 3.9 or newer with Tk. Native recording, preprocessing and QC run in Python. |
 
-~~~matlab
+## Launch Studio
+
+Download and extract the complete repository, or clone it with Git. Open a terminal or MATLAB in the directory containing this README.
+
+**MATLAB**
+
+```matlab
 addpath(fullfile(pwd, 'matlab'), '-begin')
 deConfUSIon
-~~~
+```
 
-For Python, you can also install from the repository root and launch it from an environment with Tk.
+**Python on Windows** — double-click **Start deConfUSIon for Python.cmd** inside the `python` folder, or run this in PowerShell. On first launch the script creates a local environment and installs the dependencies.
 
-~~~sh
-python -m pip install ./python
-python -m depyconfusion
-~~~
+```powershell
+& ".\python\Start deConfUSIon for Python.cmd"
+```
 
-## Repository layout
+**Python on macOS or Linux** — use a desktop session and a Python installation with Tk. Some Linux distributions package Tk separately as `python3-tk`.
 
-~~~text
-matlab/   MATLAB launchers, analysis modules, atlas resources, documentation and tests
-python/   Python package, desktop launchers, assets, documentation and tests
-~~~
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install ./python
+.venv/bin/python -m depyconfusion
+```
 
-Each toolbox keeps its own resources and can be launched directly from its folder. The Python Studio can also open the MATLAB LightSuite workspace through the paired `matlab/` folder. See the [Python setup](python/README.md) and [MATLAB LightSuite documentation](matlab/lib/lightsuite/README.md).
+## Try a recording
 
-Keep recordings, analysis outputs and the optional `deConfUSIon_ExternalTools` directory outside the repository.
+1. Copy the [synthetic example recording](examples/synthetic_scan1.mat) into a writable study folder, for example `Study/RawData/Mouse01/`.
+2. Click **Load fUSI Data**, choose the MAT file and confirm the detected 3D acquisition, **80 volumes** and **500 ms** sampling interval. Confirm the proposed analysis folder.
+3. Run **Full QC** on the raw recording. Open the **Time-Course Viewer** and inspect the short global intensity spike. **Frame Rejection** with the default 3-sigma global-signal threshold flags **frame 31** in this example. The example is simulated and the spike was inserted deliberately.
+4. Open the analysis folder shown in the Studio log. Compare a dark plot and its white counterpart. Reopen Studio and use the dataset picker to inspect a saved processing stage.
+
+## Find the results
+
+For the example above, both editions propose `Study/AnalysedData/Mouse01/synthetic_scan1/`. The load dialog lets you choose another destination. Keep the raw file and its scanner metadata together.
+
+```text
+synthetic_scan1/
+  QC/
+    MATLAB/  or  Python/
+      RecordingQC/<dataset>/dark/ and white/
+      FrameRejection/<run>/dark/ and white/
+      Scrubbing/<run>/dark/ and white/
+  Preprocessing/
+  PSC/
+  Visualization/
+```
+
+Recording and preprocessing QC save themed PNGs. Frame rejection and scrubbing also save a PDF in each theme and a CSV of individual frame decisions in the run folder. The project keeps processed recordings separately as MATLAB MAT or Python NPZ files. The [Python guide](python/README.md) documents how to exchange recordings, regions and atlas exports between editions.
+
+## What is in this repository?
+
+- [matlab/](matlab/) contains the MATLAB Studio, its analysis functions, atlas resources, multilingual manuals and tests.
+- [python/](python/) contains the Python Studio, package, launchers, bundled resources and tests.
+- [examples/](examples/) contains the shared recording and its [reproducible generator](examples/make_example.py).
+
+Full LightSuite project fitting runs in MATLAB. Python can import registered labels and native LightSuite exports. For method-specific differences, see [Python validation and feature coverage](python/README.md#validation-and-remaining-differences). When reporting results, record the edition, Git commit, acquisition timing and processing parameters.

@@ -242,29 +242,76 @@ def quality(scan):
     return trace,dvars
 
 
-def scrub(scan,threshold,method,frames=(),metric="DVARS",mask=None,interpolation="linear",progress=None):
+def _scrubbing_metric(image,metric,mask,progress):
+    if mask is None:
+        mean=np.mean(image,axis=-1)
+        mx=np.max(mean)
+        mask=(mean>.05*mx) if np.isfinite(mx) and mx>0 else np.ones(mean.shape,bool)
+    if image.flags.f_contiguous:
+        return _scrubbing_metric_contiguous_volumes(image,metric,mask,progress)
+
+    totals=np.zeros(image.shape[-1]-(metric=="DVARS"))
+    count=0
+    chunk=max(1,(32*1024**2)//(16*np.prod(image.shape[1:])))
+    for start in range(0,len(image),chunk):
+        stop=min(start+chunk,len(image))
+        slab=image[start:stop]
+        selected=slab[mask[start:stop]&np.isfinite(slab).all(-1)]
+        count+=len(selected)
+        if metric=="DVARS":
+            delta=np.subtract(selected[:,1:],selected[:,:-1],dtype=float)
+            np.square(delta,out=delta)
+            totals+=delta.sum(0)
+        else:
+            totals+=selected.sum(0,dtype=float)
+        if progress:
+            progress(.08+.60*stop/len(image),f"Measuring {metric}")
+    if not count:
+        raise ValueError("No complete traces in the scrubbing mask.")
+    return np.r_[np.nan,np.sqrt(totals/count)] if metric=="DVARS" else totals/count
+
+
+def _scrubbing_metric_contiguous_volumes(image,metric,mask,progress):
+    n=image.shape[-1]
+    flat=image.reshape(-1,n,order="F")
+    valid=mask.ravel(order="F").copy()
+    chunk=max(1,(32*1024**2)//(16*len(flat)))
+    for start in range(0,n,chunk):
+        valid&=np.isfinite(flat[:,start:start+chunk]).all(1)
+    if not valid.any():
+        raise ValueError("No complete traces in the scrubbing mask.")
+    values=np.empty(n)
+    dvars=metric=="DVARS"
+    for start in range(0,n,chunk):
+        stop=min(start+chunk,n)
+        if dvars:
+            first=max(0,start-1)
+            block=flat[:,first:stop][valid]
+            delta=np.subtract(block[:,1:],block[:,:-1],dtype=float)
+            np.square(delta,out=delta)
+            values[max(1,start):stop]=np.sqrt(delta.mean(0))
+        else:
+            values[start:stop]=flat[:,start:stop][valid].mean(0,dtype=float)
+        if progress:
+            progress(.08+.60*stop/n,f"Measuring {metric}")
+    if dvars:
+        values[0]=np.nan
+    return values
+
+
+def scrub(scan,threshold,method,frames=(),metric="DVARS",mask=None,interpolation="linear",
+          progress=None,*,qc_folder=None,frame_index_clock=False):
     d=np.zeros(len(scan.time))
+    detector=None
     if threshold>0:
         if progress:
             progress(.08,f"Measuring {metric}")
-        mean=np.mean(scan.image,axis=-1)
-        mx=np.max(mean)
-        tissue=(mean>.05*mx) if np.isfinite(mx) and mx>0 else np.ones(mean.shape,bool)
-        valid=(tissue if mask is None else mask)&np.isfinite(scan.image).all(-1)
-        if not valid.any():
-            raise ValueError("No complete traces in the scrubbing mask.")
-        values=scan.image[valid]
-        if metric=="DVARS":
-            d[0]=np.nan
-            for k in range(1,len(d)):
-                if progress and k%max(1,len(d)//100)==0:
-                    progress(.16+.48*k/len(d),f"Measuring DVARS: frame {k+1} of {len(d)}")
-                d[k]=np.sqrt(np.mean(np.subtract(values[:,k],values[:,k-1],dtype=float)**2))
-        else:
-            d=values.mean(0,dtype=float)
+        d=_scrubbing_metric(scan.image,metric,mask,progress)
         med=np.nanmedian(d)
         scale=np.nanmedian(abs(d-med))
-        bad=d>med+threshold*scale
+        cutoff=med+threshold*scale
+        bad=d>cutoff
+        detector=(metric,d,cutoff)
     else:
         bad=np.zeros(len(d),bool)
     ids=np.asarray(frames,int)-1
@@ -280,6 +327,8 @@ def scrub(scan,threshold,method,frames=(),metric="DVARS",mask=None,interpolation
             progress(.80,f"Removing {bad.sum()} flagged frames")
         out=scan.image[...,good]
         changes=dict(time=scan.time[good],slice_time=None if scan.slice_time is None else scan.slice_time[:,good])
+    elif interpolation=="linear" or frame_index_clock:
+        out=_interpolate_flagged(scan.image,bad,None if frame_index_clock else scan.clock,progress)
     else:
         out=scan.image.copy()
         for z in range(out.shape[2]):
@@ -288,23 +337,88 @@ def scrub(scan,threshold,method,frames=(),metric="DVARS",mask=None,interpolation
             t=scan.clock(z)
             plane=out[:,:,z]
             if bad.any():
-                plane[...,bad]=interp1d(t[good],plane[...,good],kind=interpolation,axis=-1,bounds_error=False,
-                                        fill_value=(plane[...,good][...,0],plane[...,good][...,-1]))(t[bad])
-    return scan.derive(out,{"scrub":method,"threshold":threshold,"frames_one_based":(np.flatnonzero(bad)+1).tolist()},**changes)
+                retained=plane[...,good]
+                plane[...,bad]=interp1d(t[good],retained,kind=interpolation,axis=-1,bounds_error=False,
+                    fill_value=(retained[...,0],retained[...,-1]),assume_sorted=True,copy=False)(t[bad])
+    result=scan.derive(out,{"scrub":method,"threshold":threshold,"frames_one_based":(np.flatnonzero(bad)+1).tolist()},**changes)
+    _save_motion_qc(qc_folder,scan,result,bad,method,progress,detector=detector)
+    return result
 
-def reject_frames(scan,k=3,direction="Both",method="Interpolate",progress=None):
-    if k<=0:
+def reject_frames(scan,k=3,direction="Both",method="Interpolate",progress=None,qc_folder=None):
+    from .frame_qc import frame_limits, frame_signal
+
+    if not np.isfinite(k) or k<=0:
         raise ValueError("Sigma threshold must be positive.")
     if progress:
         progress(.08,"Measuring the global intensity of each frame")
-    g=np.nanmean(scan.image,axis=(0,1,2),dtype=float)
-    med=np.nanmedian(g)
-    if not np.isfinite(med) or med==0:
-        med=np.nanmean(g)+np.finfo(float).eps
-    g=np.nan_to_num(g/(med+np.finfo(float).eps),nan=1)
-    low=g[g<1]
-    sigma=np.sqrt(np.mean(((low if low.size else g)-1)**2)) or np.std(g,ddof=1) or .02
-    bad=((direction!="Low")&(g>1+k*sigma))|((direction!="High")&(g<1-k*sigma))
-    result=scrub(scan,0,method,np.flatnonzero(bad)+1,progress=progress)
+    global_signal,_=frame_signal(scan.image)
+    _,_,_,bad=frame_limits(global_signal,k,direction)
+    result=scrub(scan,0,method,np.flatnonzero(bad)+1,progress=progress,frame_index_clock=True)
     result.info["history"][-1].update(frame_rejection_sigma=k,direction=direction)
+    _save_motion_qc(qc_folder,scan,result,bad,method,progress,rejection=(k,direction),original=global_signal)
     return result
+
+
+def _interpolate_flagged(image,bad,clock,progress):
+    """Fetch only the retained neighbours needed to replace flagged frames."""
+    out=image.copy()
+    if not bad.any():
+        return out
+    kept=np.flatnonzero(~bad)
+    first,last=kept[[0,-1]]
+    targets=np.flatnonzero(bad[first:last])+first
+    right=np.searchsorted(kept,targets)
+    left,right=kept[right-1],kept[right]
+    if clock is None:
+        # Frame rejection uses the original MATLAB arithmetic on frame indices.
+        weights=(targets-left)/(right-left)
+    chunk=max(1,(16*1024**2)//(8*image.shape[0]*image.shape[1]))
+    for z in range(image.shape[2]):
+        if progress:
+            progress(.70+.25*z/image.shape[2],f"Interpolating flagged frames: slice {z+1} of {image.shape[2]}")
+        source=image[:,:,z]
+        plane=out[:,:,z]
+        if clock is not None:
+            t=clock(z)
+        plane[...,:first]=source[...,first,None]
+        plane[...,last+1:]=source[...,last,None]
+        for start in range(0,len(targets),chunk):
+            batch=slice(start,start+chunk)
+            before=source[...,left[batch]]
+            after=source[...,right[batch]]
+            if clock is None:
+                delta=np.subtract(after,before,dtype=float)
+                replacement=before+weights[batch]*delta
+            else:
+                dt=t[right[batch]]-t[left[batch]]
+                slope=(after-before)/dt
+                replacement=before+slope*(t[targets[batch]]-t[left[batch]])
+            plane[...,targets[batch]]=replacement
+    return out
+
+
+def _save_motion_qc(folder,scan,result,bad,method,progress,*,rejection=None,original=None,detector=None):
+    """Report the actual changes on the original acquisition clock."""
+    for key in ("frame_qc_saved","frame_qc_error"):
+        result.info.pop(key,None)
+    if folder is None:
+        return
+    from .frame_qc import frame_signal, save_comparison
+
+    if progress:
+        progress(.95,"Exporting before/after QC as PNG and PDF")
+    try:
+        if original is None:
+            original,_=frame_signal(scan.image)
+        after=original.copy()
+        if method=="Remove":
+            after[bad]=np.nan
+        elif bad.any():
+            after[bad],_=frame_signal(result.image,indices=np.flatnonzero(bad))
+        if rejection is None:
+            save_comparison(folder,scan.time,original,after=after,method=method,flagged=bad,detector=detector)
+        else:
+            save_comparison(folder,scan.time,original,*rejection,after=after,method=method)
+        result.info["frame_qc_saved"]=str(folder)
+    except (OSError,ValueError,RuntimeError) as exc:
+        result.info["frame_qc_error"]=str(exc)

@@ -76,7 +76,11 @@ if ~isempty(exportPath)
  subplot(2,2,2);plot(t,globalBefore,'Color',[.65 .65 .65]);hold on;plot(t,globalAfter,'Color',[.05 .5 .6]);xlabel('Time (s)');ylabel('Input units');legend('Original','Nuisance adjusted');title('Mean over fitted voxels');
  subplot(2,2,3);plot(t,globalRemoved);xlabel('Time (s)');ylabel('Input units');title('Removed nuisance contribution');
  subplot(2,2,4);axis off;text(0,1,{sprintf('OLS rank %d | residual df %d',design.rank,design.residualDOF),sprintf('Condition number %.3g',design.conditionNumber),sprintf('Retained %d / %d samples',nnz(keep),T),'Task coefficients remain in input units.','Review your data, task basis and nuisance choices.','No automatic biological interpretation or noise prewhitening.'},'VerticalAlignment','top','FontSize',12);
- stats.qcFile=fullfile(folder,['Task_GLM_QC_' tag '.png']);exportgraphics(f,stats.qcFile,'Resolution',220);
+ try
+  stats.qcFile=fusiSaveQCPlot(f,fusiQCFolder(exportPath,'TaskGLM',tag),'Task_GLM_QC.png');
+ catch ME
+  warning('deConfUSIon:QCExport','Task GLM QC export failed: %s',ME.message);
+ end
  stats.provenanceFile=fullfile(folder,['Task_GLM_' tag '.mat']);save(stats.provenanceFile,'stats','-v7.3');
  tab=array2table([t double(keep) X],'VariableNames',[{'time_seconds','retained'} matlab.lang.makeValidName(design.columnNames)]);
  writetable(tab,fullfile(folder,['Task_GLM_design_' tag '.csv']));

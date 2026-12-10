@@ -11,55 +11,33 @@ if nargin < 4, savePNG = false; end %#ok<NASGU>
 if nargin < 5 || isempty(opts), opts=struct(); end
 if nargin < 2 || isempty(TR) || ~isfinite(TR) || TR <= 0, TR = 1; end
 
-nVols = size(I,ndims(I));
-showProgress=true; if isfield(opts,'showProgress'), showProgress=opts.showProgress; end
-progress=deConfUSIon_ui('progress','Motion correction - frame QC',showProgress);
-progressGuard=onCleanup(@()deConfUSIon_ui('progressclose',progress)); %#ok<NASGU>
-D = reshape(I,[],nVols);
-sums=zeros(1,nVols); counts=zeros(1,nVols);
-% Columns are complete, contiguous volumes in MATLAB memory. Reducing time
-% blocks avoids repeatedly walking strided voxel slabs through the movie.
-chunk=max(1,floor(32*1024^2/(8*size(D,1))));
-for a=1:chunk:nVols
-    b=min(nVols,a+chunk-1); v=double(D(:,a:b)); ok=isfinite(v); v(~ok)=0;
-    sums(a:b)=sum(v,1); counts(a:b)=sum(ok,1);
-    deConfUSIon_ui('progressupdate',progress,.9*b/nVols,'Computing frame rejection metrics');
+if isfield(opts,'globalIntensity')
+    g=opts.globalIntensity(:);
+    nVols=numel(g);
+else
+    nVols=size(I,ndims(I));
+    showProgress=true; if isfield(opts,'showProgress'), showProgress=opts.showProgress; end
+    progress=deConfUSIon_ui('progress','Motion correction - frame QC',showProgress);
+    progressGuard=onCleanup(@()deConfUSIon_ui('progressclose',progress));
+    g=fusiFrameSignal(I,1:nVols,@(fraction)deConfUSIon_ui('progressupdate',progress,fraction,'Computing frame rejection metrics'));
+    clear progressGuard;
 end
-g=(sums./max(1,counts))'; g(counts==0)=NaN;
 
-good = isfinite(g);
-if ~any(good)
+if ~any(isfinite(g))
     g(:) = 1;
-    good = true(size(g));
 end
-
-medg = median(g(good));
-if ~isfinite(medg) || medg == 0
-    medg = mean(g(good)) + eps;
-end
-
-gNorm = g ./ (medg + eps);
-gNorm(~isfinite(gNorm)) = 1;
-
-gLow = gNorm(gNorm < 1 & isfinite(gNorm));
-if isempty(gLow), gLow = gNorm(isfinite(gNorm)); end
-
-sigma = sqrt(mean((gLow - 1).^2));
-if ~isfinite(sigma) || sigma <= 0, sigma = std(gNorm); end
-if ~isfinite(sigma) || sigma <= 0, sigma = 0.02; end
 
 k = 3;
 if isfield(opts,'sigmaThreshold') && isfinite(opts.sigmaThreshold) && opts.sigmaThreshold>0, k=double(opts.sigmaThreshold); end
-thresholdHigh = 1 + k*sigma;
-thresholdLow  = 1 - k*sigma;
-direction='both'; if isfield(opts,'direction'), direction=lower(char(opts.direction)); end
-switch direction
-    case {'high only','high','upper'}, outliers=(gNorm > thresholdHigh);
-    case {'low only','low','lower'}, outliers=(gNorm < thresholdLow);
-    otherwise, outliers=(gNorm > thresholdHigh) | (gNorm < thresholdLow);
-end
-outliers = outliers(:);
+direction='both'; if isfield(opts,'direction'), direction=opts.direction; end
+[~,thresholdLow,thresholdHigh,outliers,gNorm,sigma] = fusiFrameQCLimits(g,k,direction);
 rejPct = 100 * mean(outliers);
+
+if isfield(opts,'computeOnly') && opts.computeOnly
+    QC = struct('globalIntensity',g,'globalNormSignal',gNorm,'sigma',sigma, ...
+        'thresholdHigh',thresholdHigh,'thresholdLow',thresholdLow,'outliers',outliers,'rejPct',rejPct);
+    return;
+end
 
 visible='on';if isfield(opts,'showFigure')&&~opts.showFigure,visible='off';end
 fig = figure('Name', ['Frame-rate QC PNG preview - ' tag], ...
@@ -117,8 +95,8 @@ set(ax1, 'Color', 'w', 'XColor', 'k', 'YColor', 'k', ...
     'GridColor', [0.75 0.75 0.75], 'FontSize', 12, ...
     'FontWeight', 'bold', 'LineWidth', 1.25, 'Box', 'on');
 
-txt1 = sprintf('Thresholds 3 sigma: [%.3f  %.3f]\nRejected volumes: %.1f %%\nQC only - no data modified.', ...
-    thresholdLow, thresholdHigh, rejPct);
+txt1 = sprintf('Thresholds %g sigma: [%.3f  %.3f]\nRejected volumes: %.1f %%\nQC only - no data modified.', ...
+    k, thresholdLow, thresholdHigh, rejPct);
 text(ax1, 0.03, 0.95, txt1, 'Units', 'normalized', ...
     'VerticalAlignment', 'top', 'Color', 'k', 'BackgroundColor', 'w', ...
     'EdgeColor', [0.4 0.4 0.4], 'FontWeight', 'bold', 'FontSize', 11);

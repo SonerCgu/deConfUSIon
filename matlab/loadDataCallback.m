@@ -107,6 +107,11 @@ try
     studio=deConfUSIon_add_preproc_lazy_datasets(studio);
     guidata(fig,studio);
     localUnlock(fig);
+    try
+        setpref('fusi_studio','lastLoadPath',fileparts(fullInputFile));
+    catch ME
+        warning('deConfUSIon:RecordingPreference','Could not remember the recording folder: %s',ME.message);
+    end
     localRefreshDropdown(fig);
 
     dims = size(data.I);
@@ -232,21 +237,7 @@ end
 end
 
 function startPath = localDefaultStart(studio)
-startPath = pwd;
-try
-    if isfield(studio,'loadedPath') && ~isempty(studio.loadedPath) && exist(studio.loadedPath,'dir')
-        startPath = studio.loadedPath;
-        return;
-    end
-catch
-end
-if ispc
-    p = getpref('deConfUSIon','rawRoot','Z:\fUS\Project_PACAP_AVATAR_SC\RawData');
-    if exist(p,'dir'), startPath = p; end
-else
-    p=fusiFindMovedDataPath(getpref('deConfUSIon','rawRoot',''));
-    if isfolder(p),startPath=p;end
-end
+startPath=fusiRecordingStartFolder(studio);
 end
 
 function [rawRoot,analysedRoot] = localRoots(inputPath)

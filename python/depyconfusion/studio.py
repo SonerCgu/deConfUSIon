@@ -299,7 +299,13 @@ class Studio(Actions):
 
     def show_results(self):
         if self.project:
-            os.startfile(str(self.project.folder))
+            import sys
+            import subprocess
+            if os.name=="nt":
+                os.startfile(str(self.project.folder))
+            else:
+                opener="open" if sys.platform=="darwin" else "xdg-open"
+                subprocess.Popen([opener,str(self.project.folder)])
         else:
             self.status.set("The demo has no analysis folder. Use Save session to keep your work.")
 
@@ -1194,7 +1200,7 @@ class Studio(Actions):
             extras={}
             if session:
                 with np.load(path,allow_pickle=False) as f:
-                    extras={k:f[k] for k in f.files if k.startswith(("roi_","map_")) or k in ("mask","labels","anatomy","bmode","workspace")}
+                    extras={k:f[k] for k in f.files if k.startswith(("roi_","map_")) or k in ("mask","overlay_mask","labels","anatomy","bmode","workspace","fit_map_names")}
             mean,traces=io.preview(scan,report)
             report(.98,"Locating analysis folder")
             if as_stage:
@@ -1207,7 +1213,8 @@ class Studio(Actions):
                 project=project_for(source if source.exists() else path,existing_location(saved,roots) if saved else None)
             ws=json.loads(str(extras.get("workspace","{}")))
             rois={name:extras["roi_"+str(i)] for i,name in enumerate(ws.get("rois",[]))}
-            maps={name:extras["map_"+str(i)] for i,name in enumerate(ws.get("maps",[]))}
+            map_names=ws.get("maps",[]) if "workspace" in extras else json.loads(str(extras.get("fit_map_names","[]")))
+            maps={name:extras["map_"+str(i)] for i,name in enumerate(map_names)}
             for array in [*rois.values(),*maps.values(),*(extras[k] for k in ("mask","overlay_mask","labels","anatomy","bmode") if k in extras)]:
                 if array.shape!=scan.image.shape[:3]:
                     raise ValueError("A saved region, map or underlay has a different grid from its recording.")
@@ -1222,6 +1229,10 @@ class Studio(Actions):
                 self.accept(scan,label=self.saved_labels.get(path,path.stem),mean=mean,traces=traces)
                 if "workspace" in extras:
                     self.restore_workspace(extras,ws,rois,maps)
+                elif maps:
+                    self.maps.update(maps)
+                    self.view.set(next(iter(maps)))
+                    self.refresh()
                 return
             custom=None
             if not session:
@@ -1279,6 +1290,10 @@ class Studio(Actions):
             self.refresh_dataset_choices(0)
             if "workspace" in extras:
                 self.restore_workspace(extras,ws,rois,maps)
+            elif maps:
+                self.maps.update(maps)
+                self.view.set(next(iter(maps)))
+                self.refresh()
             if not session:
                 self.tabs.select(0)
             self.log_event(f"{scan.mode} · {scan.tr*1000:.5g} ms · {scan.info.get('timing_source','Session clock')}")

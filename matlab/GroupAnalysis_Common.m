@@ -2839,8 +2839,8 @@ end
 
 % ---------------------------------------------------------
 % NEW STYLE:
-% RGRO_260407_1024_MM_B6J_1059_scan2_SB
-% -> animalID = 1059
+% Study_200101_demo_0001_scan2_SB
+% -> animalID = 0001
 % -> session  = N/A
 % -> scanID   = scan2_SB
 %

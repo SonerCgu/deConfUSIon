@@ -4,7 +4,7 @@ A native Python desktop toolbox for reconstructed functional ultrasound recordin
 
 ## Start on Windows
 
-From this `python/` folder, double-click **Start deConfUSIon for Python.cmd**. The first run creates a virtual environment and installs the listed dependencies. A fresh setup needs desktop Python with Tk, the Windows Python launcher, and internet access to install the packages.
+From this `python/` folder, double-click **Start deConfUSIon for Python.cmd**. The first run creates a virtual environment and installs the listed dependencies. Install desktop Python 3.9 or newer with Tk and make it available through the Windows Python launcher or PATH. The first launch needs internet access to install the packages.
 
 To install into another environment, run `python -m pip install .` from this folder. The package includes the atlas, Studio palettes, icons and quick-start PDF. Launch with `python -m depyconfusion` or `deconfusion-python`. The earlier `depyconfusion` command and Windows launchers also work.
 
@@ -14,13 +14,23 @@ Open a file from PowerShell with an optional fallback TR in seconds.
 & ".\Start deConfUSIon for Python.cmd" "C:\data\recording.mat" --tr 0.32
 ~~~
 
-The [one-page guide](docs/Quick-start.pdf) walks through opening a scan, reviewing timing and saving a result. Studio starts maximized on the numbered workflow dashboard. **Recording → Load demo** lets you try any of the three modes without a data file.
+The [one-page guide](docs/Quick-start.pdf) walks through opening a scan, reviewing timing and saving a result. For a file-backed first run, open the [shared synthetic recording](../examples/synthetic_scan1.mat). It has 80 volumes at 500 ms and a deliberate spike at frame 31. Copy it into a writable study folder before opening it. Studio starts maximized on the numbered workflow dashboard. **Recording → Load demo** lets you try any of the three modes without a data file.
 
 ![Python Studio dashboard with a synthetic recording](docs/Studio.png)
 
+## Start on macOS or Linux
+
+From the repository root in a graphical desktop session, create a virtual environment and install the local package. Use a Python build with Tk support.
+
+~~~sh
+python3 -m venv .venv
+.venv/bin/python -m pip install ./python
+.venv/bin/python -m depyconfusion
+~~~
+
 ## Open a recording
 
-1. Choose **Load fUSI Data** in section 1. The picker uses the configured lab data folder when available, the last recording directory or the working directory.
+1. Choose **Load fUSI Data** in section 1. The picker starts in the last recording directory or the working directory. To use a shared raw-data root, set the optional environment variable `DECONFUSION_RAW_ROOT`.
 2. The loading window shows file reads, Doppler preview generation and folder discovery. The MATLAB and NIfTI readers report measured progress. An unmetered stage shows a moving bar. Cancel keeps the active dataset.
 3. **Load dataset options** shows the acquisition mode, dimensions, TR in milliseconds and its source. For a paired lab scan-information TXT, it also shows the scanner setting. Acquired timestamps take precedence over a nominal rate. When an interval is absent, confirm the probe default (320 ms for single-plane or step-motor, 480 ms for matrix) or choose **Custom interval**. A clock override on a timestamped MAT records the original times in metadata. BIDS and slice-specific acquisition clocks are preserved.
 4. Confirm the analysis folder or use **Choose parent**. For example, `Study\RawData\MPI_Data\Mouse01\run.mat` maps to `Study\AnalysedData\MPI_Data\Mouse01\run`. Existing flat result folders are reused when the nested location has no saved datasets. BIDS working results go beside the source dataset.
@@ -38,10 +48,10 @@ Opening a recording returns you to Studio. The current tab stays selected when y
 ## Review and save
 
 - **Mask Editor** has a separate native-grid editor. Left-drag adds and right-drag erases. **Auto Mask** opens an editable rectangle for the underlay or ellipse for the overlay. **Brain outline** fits a boundary from local Doppler contrast. **Refine outline** starts from the current mask or detected contour and gives you handles to edit it. You can also paint, draw freehand, fill, smooth, copy a slice or undo. Use a mask in Studio or save either target or both in a MATLAB-compatible bundle.
-  For an automatic overlay, select **Overlay / signal**, choose **Brain outline**, **Smoothed contour** or **Convex hull**, then click **Auto mask**. Preview the result, set an inward or outward margin, and apply it to the current slice or all slices. **Keep inside brain mask** clips the proposal to the drawn outline when one exists. Slices without a valid proposal keep their current overlay.
+  For an automatic overlay, select **Overlay / signal** and click **Auto Mask** for an ellipse, or click **Brain outline** to fit the image. Preview the result and apply it to the current slice or all slices. Use **Refine outline** to adjust the boundary by hand.
 - **SAVE QUEUE** shows verified or failed stage and session writes. **EXPORT LOG** writes the visible Studio log. **PUB READY** writes the MATLAB-compatible readiness marker with an optional note.
 - **PCA / ICA** opens a paged grid of component traces with a spatial weight preview. Click components to select them, then choose **Apply & Close** to subtract the reviewed basis. **Drift compensation** opens a before/after review before applying the correction. Filtering, Temporal Interpolation and Drift Compensation open setup popups. PCA / ICA starts with a two-button choice and opens the component review, where you can recompute with a different slice scope. Standardized analysis shows the selected steps and editable settings together.
-- **Full QC** displays 12 diagnostics. **Specific QC** lets you pick modules. Figures save under `QC/<dataset>/png` in the animal’s project. The QC tab also offers manual export. The Python figures use native plotting and include some Python-specific estimator and window choices.
+- **Full QC** displays 12 diagnostics. **Specific QC** lets you pick modules. Both save PNGs under `QC/Python/RecordingQC/<dataset>/{dark,white}` in the animal’s project. The QC tab lets you switch appearance or export manually. Preprocessing reports use `QC/Python/<operation>/<run>/{dark,white}`. Frame Rejection and Scrubbing also save PDFs and a CSV of flagged volumes. Studio logs the report folder. Processed recordings are saved under `Preprocessing`.
 - Import native LightSuite regions in Studio or from **Underlay** in SCM and Video. Those tools can display atlas boundaries and open a rotatable native surface in a separate tab. Use **Functional connectivity** with registered labels and no hand-marked ROIs to calculate atlas-region FC on a common clock.
 
 **Registration to Atlas** opens a choice between established registration and **LightSuite (beta)**. MATLAB LightSuite is the default choice when MATLAB is on PATH. Studio finds the paired `matlab/` folder in this repository. For a separately installed Python package, point `DECONFUSION_MATLAB_ROOT` at the folder containing `deConfUSIon_LightSuite.m`. Python can import native LightSuite exports or use native landmark fitting and alignment refinement.

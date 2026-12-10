@@ -24,6 +24,12 @@ clock=[0 1 2 4 7 8 9 11 13 16]';y=100+2*clock;y(5)=1000;I=reshape(repmat(y',4,1)
 c=struct('method','Global Signal','interpMethod','linear','doTrim',false,'showProgress',false,'timeSeconds',clock,'thresholdMAD',2.5,'mask',true(2,2));
 [out,s]=scrubbing(I,1,t.TestData.folder,'irregular',c);
 t.verifyEqual(s.badIndices,5);t.verifyEqual(out(:,:,5),single(114*ones(2)),'AbsTol',1e-5);t.verifyEqual(s.finalVolumes,10);
+for theme={'dark','white'}
+    png=fullfile(s.qcFolder,theme{1},'before_after_scrubbing_qc.png');
+    pdf=fullfile(s.qcFolder,theme{1},'before_after_scrubbing_qc.pdf');
+    t.verifyTrue(isfile(pdf));
+    t.verifyGreaterThan(size(imread(png),1),200);
+end
 c.method='DVARS';[~,s]=scrubbing(I,1,t.TestData.folder,'dvars',c);t.verifyTrue(isnan(s.metric(1)));t.verifyFalse(ismember(1,s.badIndices));
 end
 function testSecondsMinutesHoursEquivalent(t)

@@ -58,9 +58,9 @@ end
 
 if ~isfield(opts,'qcDir') || isempty(opts.qcDir)
     if isfield(opts,'exportPath') && ~isempty(opts.exportPath)
-        opts.qcDir = fullfile(opts.exportPath, 'Preprocessing', 'QC_imregdemons');
+        opts.qcDir = fusiQCFolder(opts.exportPath,'Imregdemons',opts.tag);
     else
-        opts.qcDir = fullfile(pwd, 'Preprocessing', 'QC_imregdemons');
+        opts.qcDir = fusiQCFolder(pwd,'Imregdemons',opts.tag);
     end
 end
 
@@ -211,7 +211,7 @@ if opts.saveQC || opts.showQC
     title('QC - Global median signal');
 
     if opts.saveQC
-        saveas(QC.figIntensity, fullfile(opts.qcDir, ['QC_imregdemons_globalMedian_' opts.tag '.png']));
+        fusiSaveQCPlot(QC.figIntensity,opts.qcDir,'QC_imregdemons_globalMedian.png');
     end
 
     % ---- Registration QC ----
@@ -299,7 +299,7 @@ if opts.saveQC || opts.showQC
     end
 
     if opts.saveQC
-        saveas(QC.figRejected, fullfile(opts.qcDir, ['QC_imregdemons_registration_' opts.tag '.png']));
+        fusiSaveQCPlot(QC.figRejected,opts.qcDir,'QC_imregdemons_registration.png');
     end
 
     if ~opts.showQC

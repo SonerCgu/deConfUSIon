@@ -17,6 +17,11 @@ from depyconfusion.studio import Studio
 
 class StudioTools(unittest.TestCase):
     def setUp(self):
+        settings=tempfile.TemporaryDirectory()
+        self.addCleanup(settings.cleanup)
+        preferences=patch.dict("os.environ",LOCALAPPDATA=settings.name)
+        preferences.start()
+        self.addCleanup(preferences.stop)
         rng=np.random.default_rng(42)
         image=rng.uniform(1,4,(10,12,3,44)).astype("f")
         self.scan=Scan(image,np.arange(44)*.5,"3D probe","Recording with a long identifying name and a distinctive suffix")
@@ -38,6 +43,95 @@ class StudioTools(unittest.TestCase):
             time.sleep(.025)
         self.fail("Studio operation timed out.")
 
+    def test_preset_reopens_saved_stages_and_their_qc(self):
+        from depyconfusion import io
+        from depyconfusion.frame_qc import frame_limits,frame_signal
+        app=self.studio
+        example=Path(__file__).resolve().parents[2]/"examples"/"synthetic_scan1.mat"
+        scan=io.load(example)
+        self.assertAlmostEqual(scan.tr,.5)
+        flags=frame_limits(frame_signal(scan.image)[0],3)[3]
+        np.testing.assert_array_equal(np.flatnonzero(flags)+1,[31])
+        with tempfile.TemporaryDirectory() as temp:
+            project=Project(example,example.stem,Path(temp))
+            app.accept(scan,reset=True,project=project)
+            settings=(1,1,1,.2,3.,0.,4.,8.,12.)
+            finished=[]
+            def lowpass():
+                app.run_preset_stage("Low-pass","I",settings,lambda:finished.append(True))
+            app.run_preset_stage("Reject","I",settings,lowpass)
+            self.wait(lambda:bool(finished))
+            stages=list((project.folder/"Preprocessing").glob("*.npz"))
+            self.assertEqual(len(stages),2)
+            for path in stages:
+                reread=io.load(path)
+                self.assertEqual(reread.image.shape,scan.image.shape)
+                key="frame_qc_saved" if path.name.startswith("Reject") else "filter_qc_saved"
+                report=Path(reread.info[key])
+                for theme in ("dark","white"):
+                    self.assertTrue(any((report/theme).glob("*.png")))
+            np.testing.assert_array_equal(io.load(app.stage_files[app.active_index]).image,app.current.image)
+
+    def test_task_glm_reopens_saved_maps(self):
+        app=self.studio
+        with tempfile.TemporaryDirectory() as temp:
+            project=Project(Path(temp)/"scan.mat","scan",Path(temp)/"AnalysedData"/"scan")
+            app.accept(self.scan,reset=True,project=project)
+            values=("5","2","","polynomial",1,180.,0.,4.,"","","")
+            with patch.object(app,"ask",return_value=values):
+                app.task_glm()
+            self.wait(lambda:app.future is None)
+            path=app.stage_files[app.active_index]
+            maps=dict(app.maps)
+            self.assertTrue(maps)
+            app.open_path(path)
+            self.wait(lambda:app.future is None and app.stage_files.get(0)==path)
+            self.assertEqual(set(app.maps),set(maps))
+            for name in maps:
+                np.testing.assert_array_equal(app.maps[name],maps[name])
+
+    def test_uniform_anatomy_retains_finite_voxels_for_qc(self):
+        times=np.arange(16,dtype=float)
+        values=10+np.sin(times)
+        scan=Scan(np.broadcast_to(values,(4,5,1,16)),times,"Single slice","uniform")
+        result=qc.measure(scan,None,("Temporal",))
+        self.assertTrue(result["mask"].all())
+        np.testing.assert_allclose(result["global_signal"],values,rtol=1e-6)
+
+    def test_recipe_keeps_each_report_and_one_reopenable_recording(self):
+        from depyconfusion import io
+        app=self.studio
+        with tempfile.TemporaryDirectory() as temp:
+            project=Project(Path(temp)/"raw.mat","raw",Path(temp)/"AnalysedData"/"raw")
+            app.accept(self.scan,reset=True,project=project)
+            with patch.object(app,"ask",return_value=(5.,.2,0.,1,0,"No",0.,3.)):
+                app.recipe()
+            self.wait(lambda:app.future is None)
+            files=list((project.folder/"Preprocessing").glob("*.npz"))
+            self.assertEqual(len(files),1)
+            saved=io.load(files[0])
+            self.assertEqual([r["operation"] for r in saved.info["recipe_qc"]],["Despiking","Filtering","PCA"])
+            for report in saved.info["recipe_qc"]:
+                self.assertEqual(report["status"],"saved")
+                for theme in ("white","dark"):
+                    self.assertTrue(any((Path(report["detail"])/theme).glob("*.png")))
+
+    def test_qc_write_failure_stops_preset_continuation_and_keeps_data(self):
+        from depyconfusion import io
+        app=self.studio
+        with tempfile.TemporaryDirectory() as temp:
+            project=Project(Path(temp)/"raw.mat","raw",Path(temp)/"AnalysedData"/"raw")
+            project.prepare()
+            (project.folder/"QC"/"Python").write_text("reserved")
+            app.accept(self.scan,reset=True,project=project)
+            continued=[]
+            app.run_preset_stage("Reject","I",(1,1,1,.2,3.,0.,4.,8.,12.),lambda:continued.append(True))
+            self.wait(lambda:app.future is None)
+            self.assertFalse(continued)
+            reread=io.load(app.stage_files[app.active_index])
+            self.assertTrue(reread.info["frame_qc_error"])
+            self.assertNotIn("frame_qc_saved",reread.info)
+
     def test_qc_and_scm_auto_export_to_animal_folder(self):
         app=self.studio
         with tempfile.TemporaryDirectory() as temp:
@@ -47,7 +141,9 @@ class StudioTools(unittest.TestCase):
             app.accept(self.scan,reset=True,project=project)
             app.qc(("Temporal",))
             self.wait(lambda:app.future is None)
-            self.assertTrue((project.folder/"QC/raw/png/QC_temporal.png").is_file())
+            for theme in ("dark","white"):
+                png=project.folder/f"QC/Python/RecordingQC/raw/{theme}/QC_temporal.png"
+                self.assertTrue(png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
             scm=app.scm()
             self.wait(lambda:scm.map is not None)
             self.assertFalse(scm.line.get_visible())
@@ -62,6 +158,78 @@ class StudioTools(unittest.TestCase):
             from pptx import Presentation
             deck=next((project.folder/"SCM/Series").glob("*.pptx"))
             self.assertEqual(len(Presentation(deck).slides),1)
+
+    def test_filter_qc_saves_distinct_dark_and_white_pngs(self):
+        from PIL import Image
+        app=self.studio
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            project=Project(path/"1407_scan1.mat","1407_scan1",path/"AnalysedData")
+            project.prepare()
+            app.accept(self.scan,reset=True,project=project)
+            settings=("lowpass","butter",0,.25,2,True,1,40)
+            with patch("depyconfusion.processing_dialogs.filter_dialog",return_value=(settings,True)):
+                app.filter_data()
+            self.wait(lambda:app.future is None)
+            report=Path(app.current.info["filter_qc_saved"])
+            self.assertEqual(report.parent,project.folder/"QC"/"Python"/"Filtering")
+            for theme,background in (("dark",(16,21,28)),("white",(255,255,255))):
+                with Image.open(report/theme/"QC_filter.png") as png:
+                    self.assertEqual(png.format,"PNG")
+                    self.assertEqual(png.convert("RGB").getpixel((0,0)),background)
+            self.assertEqual(app.stage_files[app.active_index].parent,project.folder/"Preprocessing")
+
+    def test_despiking_qc_is_saved_under_the_operation(self):
+        app=self.studio
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            project=Project(path/"1407_scan1.mat","1407_scan1",path/"AnalysedData")
+            project.prepare()
+            app.accept(self.scan,reset=True,project=project)
+            with patch.object(app,"ask",return_value=(5.,)):
+                app.despike()
+            self.wait(lambda:app.future is None)
+            report=Path(app.current.info["preprocessing_qc_saved"])
+            self.assertEqual(report.parent,project.folder/"QC"/"Python"/"Despiking")
+            for theme in ("dark","white"):
+                png=report/theme/"QC_before_after.png"
+                self.assertTrue(png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_motion_tools_save_png_and_pdf_separately_from_recording(self):
+        app=self.studio
+        values=10+.1*np.cos(np.arange(20))
+        values[11]=200
+        clock=np.cumsum(np.linspace(.4,.6,len(values)))
+        image=np.broadcast_to(values,(4,5,2,len(values))).copy()
+        scan=Scan(image,clock,"3D probe","1407_scan1")
+        cases=(
+            (app.scrub,(0.,"4","Interpolate","DVARS","linear"),"Scrubbing","scrubbing",3),
+            (app.scrub,(5.,"","Interpolate","Global signal","linear"),"Scrubbing","scrubbing",11),
+            (app.reject_frames,(3.,"Both","Remove"),"FrameRejection","frame",11),
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            project=Project(path/"1407_scan1.mat","1407_scan1",path/"AnalysedData")
+            project.prepare()
+            for action,settings,folder,stem,flagged in cases:
+                with self.subTest(operation=folder):
+                    app.accept(scan,reset=True,project=project)
+                    with patch.object(app,"ask",return_value=settings):
+                        action()
+                    self.wait(lambda:app.future is None)
+                    report=Path(app.current.info["frame_qc_saved"])
+                    self.assertEqual(report.parent,project.folder/"QC"/"Python"/folder)
+                    for theme in ("dark","white"):
+                        png=report/theme/f"before_after_{stem}_qc.png"
+                        pdf=report/theme/f"before_after_{stem}_qc.pdf"
+                        self.assertTrue(png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+                        self.assertTrue(pdf.read_bytes().startswith(b"%PDF-"))
+                    trace=np.loadtxt(report/"frame_qc.csv",delimiter=",",skiprows=1)
+                    np.testing.assert_array_equal(np.flatnonzero(trace[:,3]),[flagged])
+                    self.assertEqual(np.isnan(trace[flagged,2]),folder=="FrameRejection")
+                    self.assertTrue(app.stage_files[app.active_index].is_file())
+                    self.assertEqual(app.stage_files[app.active_index].suffix,".npz")
+                    self.assertIn(str(report),app.home.log.get("1.0","end"))
 
     def test_automatic_scm_has_separate_target_control_windows(self):
         from depyconfusion.automatic_scm import search

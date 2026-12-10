@@ -30,7 +30,7 @@ function fusi_make_clean(target, varargin)
 %   to skip that.
 %
 % Usage
-%   fusi_make_clean('Z:\...\RGRO_260817_1024_MM_B6J_1336')            % preview
+%   fusi_make_clean(fullfile('Study','RawData','Mouse01'))            % preview
 %   fusi_make_clean(folder, 'Apply', true)                            % rewrite
 %   fusi_make_clean(folder, 'Apply', true, 'DeleteOriginal', true)    % no backup copy
 %   fusi_make_clean(folder, 'Apply', true, 'Recursive', true)

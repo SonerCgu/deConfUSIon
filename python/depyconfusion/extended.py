@@ -164,8 +164,7 @@ class Extended:
         self.background("Building "+title+" surface",mesh,plot)
 
     def presets(self):
-        from .presets import NAMES,STEPS,block_demons
-        from . import processing as pp,analysis
+        from .presets import NAMES,STEPS
         from .dialogs import settings_fields,scroll_settings,TEAL
         source=self.current
         lo,hi=self.window_defaults()
@@ -245,32 +244,46 @@ class Extended:
                     ttk.Label(frame,text=step,font=("Segoe UI Semibold",14)).pack(anchor="w")
                     ttk.Button(frame,text="Open "+step,command=self.guarded(actions[step])).pack(fill="x",pady=5)
                     def next_step():
+                        if self.future is not None:
+                            self.status.set("Wait for the current step to finish.")
+                            return
                         review.destroy()
                         advance()
                     ttk.Button(frame,text="Continue workflow",command=self.guarded(next_step)).pack(fill="x")
                     return
-                def run():
-                    active=self.current
-                    if step=="Block demons":
-                        return block_demons(active,v[0],v[1])
-                    if step=="Low-pass":
-                        return pp.filtering(active,"lowpass","butter",0,v[3],2)
-                    if step=="Reject":
-                        return pp.reject_frames(active,v[4])
-                    if step=="PCA":
-                        return analysis.components(active,"PCA",v[2],list(range(1,v[2]+1)),
-                            "Each slice" if active.slice_time is not None else "All slices")[0]
-                    return active if active.units=="PSC" else pp.psc(active,v[5],v[6])
-                def done(result):
-                    if result is not self.current:
-                        self.accept(result,label=step+" · "+key)
-                    if step=="SCM":
-                        self.add_map(f"SCM {v[7]:g}–{v[8]:g} s",analysis.signal_map(result,v[7],v[8]))
-                    self.root.after_idle(self.guarded(advance))
-                self.background(step,run,done)
+                self.run_preset_stage(step,key,v,lambda:self.root.after_idle(self.guarded(advance)))
             advance()
         ttk.Button(footer,text="Run checked steps",command=self.guarded(execute),style="Start.TButton").pack(side="right",padx=(8,0))
         ttk.Button(footer,text="Close tab",style="Danger.TButton",command=lambda:self.close_tab(page)).pack(side="right")
+
+    def run_preset_stage(self,step,key,v,advance):
+        from . import analysis,processing as pp
+        from .presets import block_demons
+        scan=self.current
+        label=f"{step} · {key}"
+        complete=lambda _:advance()
+        if step=="Reject":
+            folder=self.motion_qc_folder("FrameRejection")
+            self.processed(label,lambda report:pp.reject_frames(scan,v[4],progress=report,qc_folder=folder),
+                           staged=True,qc_key="frame",after_save=complete)
+        elif step=="Low-pass":
+            settings=("lowpass","butter",0,v[3],2,True,1,40)
+            self.processed(label,lambda:self.filtered_stage(scan,settings),progress=True,qc_key="filter",after_save=complete)
+        elif step=="Block demons":
+            self.processed(label,lambda report:block_demons(scan,v[0],v[1],progress=report),
+                           staged=True,qc_operation="Imregdemons",after_save=complete)
+        elif step=="PCA":
+            scope="Each slice" if scan.slice_time is not None else "All slices"
+            self.processed(label,lambda:analysis.components(scan,"PCA",v[2],list(range(1,v[2]+1)),scope)[0],
+                           qc_operation="PCA",after_save=complete)
+        elif step=="SCM":
+            def show_map(result):
+                self.add_map(f"SCM {v[7]:g}–{v[8]:g} s",analysis.signal_map(result,v[7],v[8]))
+                advance()
+            if scan.units=="PSC":
+                show_map(scan)
+            else:
+                self.processed(label,lambda:pp.psc(scan,v[5],v[6]),progress=True,after_save=show_map)
 
     def lightsuite(self,tool=None):
         path=filedialog.askdirectory(initialdir=self.dialog_dir("Registration"),title="LightSuite project or native export folder")

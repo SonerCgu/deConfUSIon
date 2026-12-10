@@ -503,22 +503,46 @@ class Workflows(Extended):
             return
         if min(v[:5])<0:
             raise ValueError("Processing parameters must be nonnegative.")
-        def run():
-            s=self.current
+        from .qc import record_stage_qc
+        source,project=self.current,self.project
+        scrub_qc=self.motion_qc_folder("Scrubbing") if v[2] else None
+        reports=[]
+        def remember_report(scan,key,operation):
+            for kind in ("saved","error"):
+                message=scan.info.get(f"{key}_qc_{kind}")
+                if message:
+                    reports.append({"operation":operation,"status":kind,"detail":message})
+            return scan
+        def stage(operation,previous,result):
+            if project:
+                record_stage_qc(project.folder,operation,previous,result)
+                remember_report(result,"preprocessing",operation)
+            return result
+        def run(report):
+            s=source
             if v[0]:
-                s=pp.despike(s,v[0])
+                report(None,"Despiking")
+                s=stage("Despiking",s,pp.despike(s,v[0]))
             if v[1]:
-                s=pp.filtering(s,"lowpass","butter",0,v[1],order=2)
+                report(None,"Filtering")
+                s=remember_report(self.filtered_stage(s,("lowpass","butter",0,v[1],2,True,1,40)),"filter","Filtering")
             if v[2]:
-                s=pp.scrub(s,v[2],"Interpolate")
+                s=remember_report(pp.scrub(s,v[2],"Interpolate",progress=report,qc_folder=scrub_qc),"frame","Scrubbing")
             if v[3]:
-                s=analysis.components(s,"PCA",v[3],list(range(1,1+v[3])),"Each slice")[0]
+                report(None,"Removing selected principal components")
+                s=stage("PCA",s,analysis.components(s,"PCA",v[3],list(range(1,1+v[3])),"Each slice")[0])
             if v[4]:
-                s=spatial.motion(s,"Demons",min(5,len(s.time)),v[4])
+                report(None,"Registering frames")
+                s=stage("Imregdemons",s,spatial.motion(s,"Demons",min(5,len(s.time)),v[4]))
             if v[5]=="Yes":
                 s=pp.psc(s,*v[6:])
+            if reports:
+                s.info["recipe_qc"]=reports
             return s
-        self.processed("Processing recipe",run)
+        def completed(_):
+            for item in reports:
+                self.log_event(f"{item['operation']} QC {item['status']} · {item['detail']}")
+        self.processed("Processing recipe",run,staged=True,after_save=completed)
 
     def bids_open(self):
         p=filedialog.askdirectory(initialdir=self.dialog_dir('raw'),title="BIDS dataset containing dataset_description.json")
