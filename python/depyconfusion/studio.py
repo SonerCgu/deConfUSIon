@@ -25,7 +25,7 @@ from .actions import Actions
 from .roi_display import HoverTrace, roi_color, roi_box, style_time_axis
 
 MODES=("Single slice","Step motor","3D probe")
-FILES=[("Recordings","*.mat *.nii *.nii.gz *.npz *.npy"),("All files","*.*")]
+FILES=[("Recordings","*.mat *.nii *.nii.gz *.scan *.npz *.npy"),("All files","*.*")]
 
 
 class Studio(Actions):

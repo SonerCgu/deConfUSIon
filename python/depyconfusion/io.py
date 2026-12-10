@@ -318,12 +318,24 @@ def load(path, fallback_tr=None, variable=None, mode=None,allow_plane=False,prog
             info["global_frame_start"]=int(origin)
         slice_clock = _field(fields,"slice_time")
         affine = _field(fields,"depyAffine",affine)
+    elif path.suffix.lower() == ".scan":
+        from .iconeus import read_scan
+        a, clock, slice_clock, spacing, poses, affine = read_scan(path, progress)
+        info["spatial_unit"] = "mm"
+        mode = mode or ("Single slice" if a.shape[2] == 1 else "3D probe")
+        info["acquisition_metadata"] = {"voxelSizeUm": list(spacing)}
+        info["iconeus_probe_to_lab_voxel_matrices_m"] = poses
+        info["source_volume_onsets_sec"] = clock.tolist()
+        slice_clock = slice_clock - clock[0]
+        clock = clock - clock[0]
+        clock_source = "Iconeus acquisition timestamps"
+        acquisition_source = "Iconeus reconstructed scan"
     elif path.name.lower().endswith((".nii",".nii.gz")):
         _report(progress,.03,"Inspecting NIfTI header")
         img = nib.load(str(path),keep_file_open=True)
         if (len(img.shape)==3 and mode!="Single slice") or (len(img.shape)==4 and img.shape[-1]<2):
             raise AmbiguousNifti("Select the original time series. This NIfTI has no separate time dimension with multiple frames.")
-        if progress and len(img.shape)==4:
+        if len(img.shape)==4:
             data=np.empty(img.shape,dtype=np.float32,order="F")
             count=img.shape[-1]
             stride=max(1,(8*1024**2)//max(1,data[...,0].nbytes))
@@ -343,6 +355,7 @@ def load(path, fallback_tr=None, variable=None, mode=None,allow_plane=False,prog
             info[field+"_code"]=int(code)
         spatial, unit = img.header.get_xyzt_units()
         info["spatial_unit"] = spatial
+        info["native_spacing_xyz"] = list(map(float,img.header.get_zooms()[:3]))
         if a.ndim == 4 and unit in ("sec","msec","usec"):
             tr = img.header.get_zooms()[3]*{"sec":1,"msec":.001,"usec":1e-6}[unit]
             clock_source="NIfTI pixdim[4] ("+unit+")"
@@ -365,6 +378,9 @@ def load(path, fallback_tr=None, variable=None, mode=None,allow_plane=False,prog
             clock_source=next((k+" (JSON sidecar)" for k in ("VolumeTiming","FrameTimesStart","RepetitionTime") if k in meta),clock_source)
             clock = meta.get("VolumeTiming",meta.get("FrameTimesStart"))
             slice_clock = meta.get("DepySliceTiming")
+            if info["bids_clock_locked"] and "VolumeTiming" in meta and clock is not None and slice_clock is None:
+                info["source_volume_onsets_sec"] = clock
+                clock = np.asarray(clock, dtype=float) - clock[0]
             mode = mode or meta.get("DepyMode")
             if meta.get("DepyMode"):
                 acquisition_source="DepyMode (JSON sidecar)"
@@ -383,7 +399,7 @@ def load(path, fallback_tr=None, variable=None, mode=None,allow_plane=False,prog
     elif path.suffix.lower()==".npy":
         a = np.load(path,allow_pickle=False,mmap_mode="r")
     else:
-        raise ValueError("Choose MAT, NIfTI, NPY or a deConfUSIon Python session (.npz).")
+        raise ValueError("Choose MAT, NIfTI, Iconeus .scan, NPY or a deConfUSIon Python session (.npz).")
     if a.ndim not in (3,4):
         raise ValueError("The selected array must have three or four dimensions.")
     mode=mode or ("Single slice" if a.ndim==3 or a.shape[2]==1 else "3D probe")

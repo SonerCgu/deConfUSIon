@@ -47,7 +47,7 @@ class StudioTools(unittest.TestCase):
         from depyconfusion import io
         from depyconfusion.frame_qc import frame_limits,frame_signal
         app=self.studio
-        example=Path(__file__).resolve().parents[2]/"examples"/"synthetic_scan1.mat"
+        example=Path(__file__).resolve().parents[2]/"matlab"/"tests"/"fixtures"/"synthetic_scan1.mat"
         scan=io.load(example)
         self.assertAlmostEqual(scan.tr,.5)
         flags=frame_limits(frame_signal(scan.image)[0],3)[3]

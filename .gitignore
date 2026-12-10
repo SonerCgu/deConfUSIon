@@ -12,6 +12,7 @@ Thumbs.db
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.deconfusion-cache/
 
 # Put recordings, exports and downloaded external tools outside the checkout.
 RawData/

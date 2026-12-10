@@ -3,7 +3,7 @@ function stage=fusiMovieStage(files)
 % Final files still belong to the selected analysed-data export directory.
 if ischar(files)||isstring(files),files=cellstr(files);end
 scratch=getpref('deConfUSIon','movieScratchFolder','');
-if isempty(scratch),scratch=fullfile(deConfUSIon_root(),'.deconfusion-cache','MovieExports');end
+if isempty(scratch),scratch=fullfile(tempdir,'deConfUSIonMovieExports');end
 [ok,~]=mkdir(scratch);
 if ~ok,scratch=fullfile(tempdir,'deConfUSIonMovieExports');[ok,message]=mkdir(scratch);end
 if ~ok,error('deConfUSIon:MovieScratch','Cannot create a movie encoding folder: %s',message);end

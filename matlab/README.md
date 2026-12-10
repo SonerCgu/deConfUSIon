@@ -19,7 +19,7 @@ Start with the practical manual for installation and everyday use. The full
 handbook adds mathematical explanations, detailed GUI examples, QC plots,
 literature and the script/function reference.
 
-The guides were updated on **29 October 2026**. Both editions are available
+The December 2026 edition adds installation from the combined repository and a guide to BIDS import and QC output. Both MATLAB guides are available
 in the following languages; the English edition is the reference for GUI
 labels and technical interpretation.
 

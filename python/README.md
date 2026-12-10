@@ -2,6 +2,17 @@
 
 A native Python desktop toolbox for reconstructed functional ultrasound recordings. See the [MATLAB toolbox](../matlab/README.md) for the corresponding MATLAB workflows.
 
+## Python user guides
+
+| Language | User manual | Workflow handbook |
+| --- | --- | --- |
+| English | [PDF](docs/deConfUSIon_Python_User_Manual.pdf) · [Word](docs/deConfUSIon_Python_User_Manual.docx) | [PDF](docs/deConfUSIon_Python_User_Handbook.pdf) · [Word](docs/deConfUSIon_Python_User_Handbook.docx) |
+| Deutsch | [PDF](docs/deConfUSIon_Python_User_Manual_de.pdf) · [Word](docs/deConfUSIon_Python_User_Manual_de.docx) | [PDF](docs/deConfUSIon_Python_User_Handbook_de.pdf) · [Word](docs/deConfUSIon_Python_User_Handbook_de.docx) |
+| Español | [PDF](docs/deConfUSIon_Python_User_Manual_es.pdf) · [Word](docs/deConfUSIon_Python_User_Manual_es.docx) | [PDF](docs/deConfUSIon_Python_User_Handbook_es.pdf) · [Word](docs/deConfUSIon_Python_User_Handbook_es.docx) |
+| Français | [PDF](docs/deConfUSIon_Python_User_Manual_fr.pdf) · [Word](docs/deConfUSIon_Python_User_Manual_fr.docx) | [PDF](docs/deConfUSIon_Python_User_Handbook_fr.pdf) · [Word](docs/deConfUSIon_Python_User_Handbook_fr.docx) |
+| Русский | [PDF](docs/deConfUSIon_Python_User_Manual_ru.pdf) · [Word](docs/deConfUSIon_Python_User_Manual_ru.docx) | [PDF](docs/deConfUSIon_Python_User_Handbook_ru.pdf) · [Word](docs/deConfUSIon_Python_User_Handbook_ru.docx) |
+| 简体中文 | [PDF](docs/deConfUSIon_Python_User_Manual_zh.pdf) · [Word](docs/deConfUSIon_Python_User_Manual_zh.docx) | [PDF](docs/deConfUSIon_Python_User_Handbook_zh.pdf) · [Word](docs/deConfUSIon_Python_User_Handbook_zh.docx) |
+
 ## Start on Windows
 
 From this `python/` folder, double-click **Start deConfUSIon for Python.cmd**. The first run creates a virtual environment and installs the listed dependencies. Install desktop Python 3.9 or newer with Tk and make it available through the Windows Python launcher or PATH. The first launch needs internet access to install the packages.
@@ -14,7 +25,7 @@ Open a file from PowerShell with an optional fallback TR in seconds.
 & ".\Start deConfUSIon for Python.cmd" "C:\data\recording.mat" --tr 0.32
 ~~~
 
-The [one-page guide](docs/Quick-start.pdf) walks through opening a scan, reviewing timing and saving a result. For a file-backed first run, open the [shared synthetic recording](../examples/synthetic_scan1.mat). It has 80 volumes at 500 ms and a deliberate spike at frame 31. Copy it into a writable study folder before opening it. Studio starts maximized on the numbered workflow dashboard. **Recording → Load demo** lets you try any of the three modes without a data file.
+The [one-page guide](docs/Quick-start.pdf) walks through opening a scan, reviewing timing and saving a result. For a file-backed first run, open the [shared synthetic recording](../matlab/tests/fixtures/synthetic_scan1.mat). It has 80 volumes at 500 ms and a deliberate spike at frame 31. Copy it into a writable study folder before opening it. Studio starts maximized on the numbered workflow dashboard. **Recording → Load demo** lets you try any of the three modes without a data file.
 
 ![Python Studio dashboard with a synthetic recording](docs/Studio.png)
 

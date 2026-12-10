@@ -5,7 +5,7 @@ end
 function setupOnce(t)
 root=fileparts(fileparts(mfilename('fullpath')));
 addpath(root); deConfUSIon_setup;
-t.TestData.recording=fullfile(fileparts(root),'examples','synthetic_scan1.mat');
+t.TestData.recording=fullfile(root,'tests','fixtures','synthetic_scan1.mat');
 end
 
 function testSharedExampleThroughRecordingLoader(t)

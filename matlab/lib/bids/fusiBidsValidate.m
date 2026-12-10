@@ -3,10 +3,13 @@ function t=fusiBidsValidate(b,info)
 m=b.metadata;dims=double(info.ImageSize);n=1;if numel(dims)>=4,n=dims(4);end
 t=struct('TR',NaN,'tsec',[],'volumeOnsetsSec',[],'regularSampling',true,'warnings',{{}});
 if strcmp(b.datatype,'fusi')
- assert(isfield(b.entities,'task')&&isfield(m,'TaskName')&&ischar(m.TaskName)&&~isempty(m.TaskName), ...
-  'deConfUSIon:BidsTask','Functional BIDS files require task-<label> and TaskName.');
- assert(strcmp(regexprep(m.TaskName,'[^A-Za-z0-9]',''),b.entities.task), ...
-  'deConfUSIon:BidsTask','TaskName does not match the filename task label.');
+ assert(isfield(b.entities,'task'),'deConfUSIon:BidsTask','Missing task entity.');
+ if isfield(m,'TaskName')
+  assert(ischar(m.TaskName)&&strcmp(regexprep(m.TaskName,'[^A-Za-z0-9]',''),b.entities.task), ...
+   'deConfUSIon:BidsTask','TaskName does not match the filename task label.');
+ else
+  t.warnings{end+1}=['TaskName is absent. Filename task label: ' b.entities.task];
+ end
  hasTR=isfield(m,'RepetitionTime');hasVT=isfield(m,'VolumeTiming');
  assert(xor(hasTR,hasVT),'deConfUSIon:BidsTiming','Define exactly one of RepetitionTime or VolumeTiming.');
  if hasTR

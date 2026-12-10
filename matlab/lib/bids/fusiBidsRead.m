@@ -23,10 +23,12 @@ end
 [b.eventsMetadata,b.eventsSidecarFiles]=fusiBidsSidecar(b,'events','.json');
 b.participant=table();p=fullfile(b.root,'participants.tsv');
 if isfile(p)
- participants=readtable(p,'FileType','text','Delimiter','\t','TextType','string','TreatAsMissing','n/a','VariableNamingRule','preserve');
+ opts=detectImportOptions(p,'FileType','text','Delimiter','\t','VariableNamingRule','preserve');
+ if ismember('participant_id',opts.VariableNames),opts=setvartype(opts,'participant_id','string');end
+ participants=readtable(p,opts);
  assert(ismember('participant_id',participants.Properties.VariableNames),'deConfUSIon:BidsParticipant','participants.tsv needs participant_id.');
- ids=string(participants.participant_id);assert(numel(unique(ids))==numel(ids),'deConfUSIon:BidsParticipant','Duplicate participant_id.');
- b.participant=participants(ids==string(['sub-' b.entities.sub]),:);
+ ids=regexprep(string(participants.participant_id),'^sub-','');assert(numel(unique(ids))==numel(ids),'deConfUSIon:BidsParticipant','Duplicate participant_id.');
+ b.participant=participants(ids==string(b.entities.sub),:);
  assert(height(b.participant)==1,'deConfUSIon:BidsParticipant','The selected subject must occur once in participants.tsv.');
 end
 siblings=dir(fullfile(fileparts(file),'sub-*.nii*'));b.chunkFiles={};

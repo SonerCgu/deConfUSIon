@@ -48,6 +48,11 @@ class Scan:
     def spacing_um(self):
         """Return calibrated array-order Y, X, Z sampling in micrometers."""
         if self.info.get("geometry")=="NIfTI":
+            spacing = self.info.get("native_spacing_xyz")
+            if spacing is not None:
+                scale = {"meter": 1e6, "mm": 1000, "micron": 1}.get(self.info.get("spatial_unit"))
+                if scale is not None:
+                    return np.asarray(spacing)[[1,0,2]] * scale
             return np.linalg.norm(self.affine[:3,:3],axis=0)[[1,0,2]]*1000
         metadata=self.info.get("acquisition_metadata",{})
         nodes={}

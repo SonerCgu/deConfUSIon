@@ -461,7 +461,7 @@ class SignalTab:
 
     def reference(self):
         path=filedialog.askopenfilename(parent=self.page,title="Choose an aligned absolute-power baseline",initialdir=str(self.project.source.parent) if self.project else None,
-                                        filetypes=[("Recordings","*.mat *.nii *.nii.gz *.npz *.npy")])
+                                        filetypes=[("Recordings","*.mat *.nii *.nii.gz *.scan *.npz *.npy")])
         if path:
             self.external=path
             self.base_label.set("External · "+Path(path).name)

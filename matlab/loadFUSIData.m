@@ -321,6 +321,24 @@ end
             end
         end
 
+    case '.scan'
+        [I,sourceOnsets,sliceOnsets,spacing,poses]=fusiReadIconeus(dataFile,progress);
+        meta.rawMetadata.tsec=sourceOnsets-sourceOnsets(1);
+        meta.rawMetadata.sourceVolumeOnsetsSec=sourceOnsets;
+        meta.rawMetadata.sliceOnsetsSec=sliceOnsets-sourceOnsets(1);
+        meta.rawMetadata.probeVoxelToLabMeters=poses;
+        meta.rawMetadata.voxelSizeUm=spacing;
+        meta.voxelSize=spacing;
+        TR=median(diff(sourceOnsets));
+        meta.rawMetadata.regularSampling=all(abs(diff(sourceOnsets)-TR)<=max(1e-6,TR*1e-5));
+        TRDetectionSource='Iconeus acquisition timestamps';
+        meta.rawMetadata.TRDetectionSource=TRDetectionSource;
+        meta.rawMetadata.TRWasImputed=false;
+        meta.rawMetadata.TRDetectedFromFileSec=TR;
+        meta.rawMetadata.TRBeforeUserChoiceSec=TR;
+        TotalTimeSec=size(I,4)*TR;
+        if size(I,3)==1,I=reshape(I,size(I,1),size(I,2),size(I,4));end
+
     case {'.nii','.nii.gz'}
         reportProgress(progress,NaN,'Reading NIfTI header...');
         ni = niftiinfo(dataFile);
@@ -421,6 +439,7 @@ data.timingConfirmed = ~TRWasImputed;
 data.regularSampling = true;
 if isfield(meta.rawMetadata,'regularSampling'), data.regularSampling=meta.rawMetadata.regularSampling; end
 if isfield(meta,'voxelSize'), data.voxelSize=meta.voxelSize; end
+if strcmp(extKey,'.scan'),data.voxelSizeUnit='um';data.sliceOnsetsSec=meta.rawMetadata.sliceOnsetsSec;end
 if ~isempty(bids)
     data.bids=bids;data.voxelSizeUnit=char(ni.SpaceUnits);
     if isfield(bids.metadata,'DeconfusionSignalType')&&strcmp(bids.metadata.DeconfusionSignalType,'PercentSignalChange')
