@@ -69,3 +69,36 @@ for operation={'PCA','TemporalInterpolation'}
     end
 end
 end
+
+function testApplyFromNewlyDrawnIcaGrid(t)
+fixture=t.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+data=load(t.TestData.recording,'I','TR','tsec');
+opts=struct('nCompMax',3,'maxDisplayPoints',60);
+click=timer('ExecutionMode','fixedSpacing','Period',.2,'TimerFcn',@applyFirstComponent);
+t.addTeardown(@()delete(click));
+start(click);
+[out,stats]=ica_denoise(data,fixture.Folder,'interactive',opts);
+t.verifyTrue(stats.applied);
+t.verifyEqual(stats.selectedComponents,1);
+t.verifySize(out.I,size(data.I));
+t.verifyTrue(isfile(stats.qcFile),stats.qcError);
+t.verifyTrue(isfile(fullfile(fusiQCFolder(fixture.Folder,'ICA','interactive'),'dark','QC_before_after.png')));
+
+    function applyFirstComponent(clock,~)
+        buttons=findall(groot,'Type','uicontrol','String','Apply & Close');
+        for button=buttons(:)'
+            fig=ancestor(button,'figure');
+            if ~startsWith(fig.Name,'ICA'),continue;end
+            labels=findall(fig,'Type','text');
+            for label=labels(:)'
+                if ischar(label.String) && startsWith(label.String,'IC1 ')
+                    stop(clock);
+                    ax=ancestor(label,'axes');
+                    feval(ax.ButtonDownFcn,ax,[]);feval(button.Callback,button,[]);
+                    return;
+                end
+            end
+            if clock.TasksExecuted>=150,stop(clock);close(fig);end
+        end
+    end
+end

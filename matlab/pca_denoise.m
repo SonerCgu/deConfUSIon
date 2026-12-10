@@ -224,7 +224,7 @@ reportApplyProgress(1,'PCA component removal complete.');
 
     function [selected, applyFlag, st] = pca_v12_gui(I4orig_unused, TR, opts_unused, tag_unused) %#ok<INUSD>
         bgFig=[0.06 0.06 0.07]; bgAx=[0.09 0.09 0.10]; fg=[0.90 0.90 0.92]; fgDim=[0.70 0.70 0.74]; selRed=[1.00 0.25 0.25]; lineCol=[0.35 0.80 1];
-        selected=[]; applyFlag=false;
+        selected=[]; applyFlag=false; finished=false;
         scopeInfo = struct('mode','all','zIndex',1,'nSlices',Z0,'sliceSpecific',false);
         st = computePCA(scopeInfo);
         K = st.K; T = st.T;
@@ -277,7 +277,12 @@ reportApplyProgress(1,'PCA component removal complete.');
             set(axGrid(ii),'ButtonDownFcn',@(h,~)onCellClick(h)); set(lnGrid(ii),'ButtonDownFcn',@(h,~)onCellClick(h));
         end
         set(fig,'WindowKeyPressFcn',@onKey,'WindowScrollWheelFcn',@onScrollWheel,'CloseRequestFcn',@cancelAndClose);
-        renderPage(); previewComponent(1); deConfUSIon_ui('style',fig); uiwait(fig);
+        renderPage();
+        if ~isgraphics(fig),return;end
+        previewComponent(1);
+        deConfUSIon_ui('style',fig);
+        if ~finished && isgraphics(fig),uiwait(fig);end
+        if isgraphics(fig),delete(fig);end
         function scopeChanged(~,~)
             if Z0 > 1 && get(scopePopup,'Value') == 2
                 z=round(get(scopeSlider,'Value')); z=max(1,min(Z0,z)); set(scopeSlider,'Value',z,'Enable','on');
@@ -287,7 +292,7 @@ reportApplyProgress(1,'PCA component removal complete.');
                 set(scopeSlider,'Enable','off'); scopeInfo=struct('mode','all','zIndex',1,'nSlices',Z0,'sliceSpecific',false);
                 set(scopeText,'String',sprintf('All slices 1-%d — recomputing PCA...',Z0));
             end
-            drawnow; st=computePCA(scopeInfo); K=st.K; T=st.T; idx=getIdx(T,maxPts); tmin=((0:T-1)*TR)/60; tmin=tmin(idx); tmax=max(tmin); selected=[]; page=1; nPages=max(1,ceil(K/perPage)); renderPage(); previewComponent(1);
+            drawnow nocallbacks; st=computePCA(scopeInfo); K=st.K; T=st.T; idx=getIdx(T,maxPts); tmin=((0:T-1)*TR)/60; tmin=tmin(idx); tmax=max(tmin); selected=[]; page=1; nPages=max(1,ceil(K/perPage)); renderPage(); previewComponent(1);
             if scopeInfo.sliceSpecific, set(scopeText,'String',sprintf('Selected slice %d of %d',scopeInfo.zIndex,Z0)); else, set(scopeText,'String',sprintf('All slices 1-%d',Z0)); end
         end
         function renderPage()
@@ -306,7 +311,7 @@ reportApplyProgress(1,'PCA component removal complete.');
                     set(pcLabel(jj),'Visible','off');
                 end
             end
-            refreshSelectionUI(); drawnow;
+            refreshSelectionUI(); drawnow limitrate nocallbacks;
         end
         function onCellClick(hObj)
             axh=ancestor(hObj,'axes'); if isempty(axh) && strcmp(get(hObj,'Type'),'axes'), axh=hObj; end
@@ -367,8 +372,22 @@ reportApplyProgress(1,'PCA component removal complete.');
         end
         function prevPage(~,~), if page>1, page=page-1; renderPage(); end, end
         function nextPage(~,~), if page<nPages, page=page+1; renderPage(); end, end
-        function applyAndClose(~,~), applyFlag=true; if ishghandle(fig), uiresume(fig); delete(fig); end, end
-        function cancelAndClose(~,~), applyFlag=false; if ishghandle(fig), uiresume(fig); delete(fig); end, end
+        function applyAndClose(~,~)
+            finishSelection(true);
+        end
+        function cancelAndClose(~,~)
+            finishSelection(false);
+        end
+        function finishSelection(apply)
+            % A click can arrive while a map is drawing, before uiwait starts.
+            if finished,return;end
+            applyFlag=apply;
+            finished=true;
+            if isgraphics(fig)
+                fig.Visible='off';
+                uiresume(fig);
+            end
+        end
         function onKey(~,evt)
             if strcmp(evt.Key,'rightarrow'), nextPage();
             elseif strcmp(evt.Key,'leftarrow'), prevPage();

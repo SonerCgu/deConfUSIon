@@ -145,7 +145,7 @@ stats.qcGlobalMeanFile = stats.qcFile; stats.qcMeanImageFile = '';
 
     function [selected, applyFlag, st] = ica_v12_gui()
         bgFig=[0.06 0.06 0.07]; bgAx=[0.09 0.09 0.10]; fg=[0.90 0.90 0.92]; fgDim=[0.70 0.70 0.74]; selRed=[1.00 0.25 0.25]; lineCol=[0.20 0.95 0.35];
-        selected=[]; applyFlag=false;
+        selected=[]; applyFlag=false; finished=false;
         scopeInfo = struct('mode','all','zIndex',1,'nSlices',Z0,'sliceSpecific',false);
         st = computeICA(scopeInfo);
         K=st.K; T=st.T; maxPts=opts.maxDisplayPoints; idx=getIdx(T,maxPts); tmin=((0:T-1)*TR)/60; tmin=tmin(idx);
@@ -198,7 +198,12 @@ stats.qcGlobalMeanFile = stats.qcFile; stats.qcMeanImageFile = '';
             pcLabel(ii)=text(axGrid(ii),0.02,0.92,'','Units','normalized','Color',fg,'FontSize',10,'FontWeight','bold'); hold(axGrid(ii),'off');
             set(axGrid(ii),'ButtonDownFcn',@(h,~)onCellClick(h)); set(lnGrid(ii),'ButtonDownFcn',@(h,~)onCellClick(h));
         end
-        set(fig,'WindowKeyPressFcn',@onKey,'WindowScrollWheelFcn',@onScrollWheel,'WindowButtonMotionFcn',@onMapHover,'CloseRequestFcn',@cancelAndClose); renderPage(); previewComponent(1); deConfUSIon_ui('style',fig); uiwait(fig);
+        set(fig,'WindowKeyPressFcn',@onKey,'WindowScrollWheelFcn',@onScrollWheel,'WindowButtonMotionFcn',@onMapHover,'CloseRequestFcn',@cancelAndClose); renderPage();
+        if ~isgraphics(fig),return;end
+        previewComponent(1);
+        deConfUSIon_ui('style',fig);
+        if ~finished && isgraphics(fig),uiwait(fig);end
+        if isgraphics(fig),delete(fig);end
         function scopeChanged(~,~)
             if Z0 > 1 && get(scopePopup,'Value') == 2
                 z=round(get(scopeSlider,'Value')); z=max(1,min(Z0,z)); set(scopeSlider,'Value',z,'Enable','on');
@@ -206,7 +211,7 @@ stats.qcGlobalMeanFile = stats.qcFile; stats.qcMeanImageFile = '';
             else
                 set(scopeSlider,'Enable','off'); scopeInfo=struct('mode','all','zIndex',1,'nSlices',Z0,'sliceSpecific',false); set(scopeText,'String',sprintf('All slices 1-%d — recomputing ICA...',Z0));
             end
-            drawnow; st=computeICA(scopeInfo); K=st.K; T=st.T; idx=getIdx(T,maxPts); tmin=((0:T-1)*TR)/60; tmin=tmin(idx); selected=[]; page=1; nPages=max(1,ceil(K/perPage)); renderPage(); previewComponent(1);
+            drawnow nocallbacks; st=computeICA(scopeInfo); K=st.K; T=st.T; idx=getIdx(T,maxPts); tmin=((0:T-1)*TR)/60; tmin=tmin(idx); selected=[]; page=1; nPages=max(1,ceil(K/perPage)); renderPage(); previewComponent(1);
             if scopeInfo.sliceSpecific, set(scopeText,'String',sprintf('Selected slice %d of %d',scopeInfo.zIndex,Z0)); else, set(scopeText,'String',sprintf('All slices 1-%d',Z0)); end
         end
         function renderPage()
@@ -225,7 +230,7 @@ stats.qcGlobalMeanFile = stats.qcFile; stats.qcMeanImageFile = '';
                     set(pcLabel(jj),'Visible','off');
                 end
             end
-            refreshSelectionUI(); drawnow;
+            refreshSelectionUI(); drawnow limitrate nocallbacks;
         end
         function basisChanged(~,~)
             if get(basisPopup,'Value')==2, opts.basisMethod='exact'; else, opts.basisMethod='auto'; end
@@ -469,8 +474,22 @@ stats.qcGlobalMeanFile = stats.qcFile; stats.qcMeanImageFile = '';
         end
         function prevPage(~,~), if page>1, page=page-1; renderPage(); end, end
         function nextPage(~,~), if page<nPages, page=page+1; renderPage(); end, end
-        function applyAndClose(~,~), applyFlag=true; if ishghandle(fig), uiresume(fig); delete(fig); end, end
-        function cancelAndClose(~,~), applyFlag=false; if ishghandle(fig), uiresume(fig); delete(fig); end, end
+        function applyAndClose(~,~)
+            finishSelection(true);
+        end
+        function cancelAndClose(~,~)
+            finishSelection(false);
+        end
+        function finishSelection(apply)
+            % A click can arrive while a map is drawing, before uiwait starts.
+            if finished,return;end
+            applyFlag=apply;
+            finished=true;
+            if isgraphics(fig)
+                fig.Visible='off';
+                uiresume(fig);
+            end
+        end
         function onKey(~,evt)
             if strcmp(evt.Key,'rightarrow'), nextPage();
             elseif strcmp(evt.Key,'leftarrow'), prevPage();
