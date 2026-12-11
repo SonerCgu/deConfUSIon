@@ -37,7 +37,7 @@ def recording_identity(name, path=None, info=None):
 
 
 def recording_start(last=None, raw=None):
-    root=raw or os.environ.get("DECONFUSION_RAW_ROOT")
+    root=raw or os.environ.get("DECONFUSION_RAW_ROOT") or preferences().get("raw_root")
     preferred=(Path(root).expanduser()/"MPI_Data",Path(root).expanduser()) if root else ()
     for folder in (*preferred,last,Path.cwd()):
         if folder and Path(folder).is_dir():

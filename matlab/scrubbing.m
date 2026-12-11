@@ -179,10 +179,10 @@ if ~isempty(badIdx) && numel(goodIdx) >= 2
     for v0 = 1:chunkV:V
         v1 = min(V, v0 + chunkV - 1);
         if linear
-            lower=double(flatAll(v0:v1,goodIdx(left)));
+            leftSamples=double(flatAll(v0:v1,goodIdx(left)));
             upper=double(flatAll(v0:v1,goodIdx(right)));
-            replacement=lower+bsxfun(@times,upper-lower,weights);
-            replacement(:,atStart)=lower(:,atStart);
+            replacement=leftSamples+bsxfun(@times,upper-leftSamples,weights);
+            replacement(:,atStart)=leftSamples(:,atStart);
             replacement(:,atEnd)=upper(:,atEnd);
         else
             retained=double(flatAll(v0:v1,goodIdx)).';

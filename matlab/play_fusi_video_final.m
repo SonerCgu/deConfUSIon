@@ -4764,6 +4764,11 @@ state.stepMotorAtlasAtlasIdx = [];
 state.atlas2DWarpDirection = 'ask';
 
         applyUnderlayMeta(defaultUnderlayMeta(), bgDefaultFull, origUnderlayProcessed);
+        lightSuiteOriginal=getappdata(popAtlasChoice,'LightSuiteOriginal');
+        if ~isempty(lightSuiteOriginal)
+            rmappdata(popAtlasChoice,'LightSuiteOriginal');
+            restoreVideoUnderlayAppearance(lightSuiteOriginal.appearance);
+        end
 
         mask = origMask;
         maskIsInclude = origMaskIsInclude;
@@ -5427,7 +5432,20 @@ function atlasUnderlayChoiceCB(~,~)
     entries=getappdata(popAtlasChoice,'AtlasUnderlayEntries2D');
     if ~isempty(entries)
         entry=entries{get(popAtlasChoice,'Value')};
-        bgDefaultFull=entry.data;applyUnderlayMeta(entry.meta,bgDefaultFull);
+        if isfield(entry.meta,'useViewerAnatomy')
+            original=getappdata(popAtlasChoice,'LightSuiteOriginal');
+            bgDefaultFull=original.image;
+            applyUnderlayMeta(defaultUnderlayMeta(),bgDefaultFull,original.processed);
+            restoreVideoUnderlayAppearance(original.appearance);
+        else
+            bgDefaultFull=entry.data;
+            % Use the registered native array for exact overlay-grid alignment.
+            meta=entry.meta;
+            if isfield(meta,'lightSuiteNativeGrid')&&meta.lightSuiteNativeGrid&&isfield(meta,'displayProvider')
+                meta=rmfield(meta,'displayProvider');
+            end
+            applyUnderlayMeta(meta,bgDefaultFull);
+        end
         if isfield(entry.meta,'lightSuiteNativeGrid')&&entry.meta.lightSuiteNativeGrid
             state.regionContext3D=getappdata(popAtlasChoice,'AtlasRegionContext2D');
         end
@@ -5437,6 +5455,14 @@ function atlasUnderlayChoiceCB(~,~)
     files=getappdata(popAtlasChoice,'AtlasUnderlayFiles');if isempty(files),return;end
     groups=getappdata(popAtlasChoice,'AtlasUnderlayGroupings');k=get(popAtlasChoice,'Value');
     loadNewUnderlayCB([],[],struct('file',files{k},'grouping',groups{k}));
+end
+function restoreVideoUnderlayAppearance(appearance)
+    uState=appearance;
+    set(popUMode,'Value',uState.mode);
+    set(slBri,'Value',uState.brightness);set(slCon,'Value',uState.contrast);
+    set(slGam,'Value',uState.gamma);set(slVsz,'Value',uState.conectSize);set(slVlv,'Value',uState.conectLev);
+    underSliderChanged([],[]);
+    updateUnderlayEnable();
 end
 function refreshAtlasUnderlayChoices()
     setappdata(popAtlasChoice,'AtlasUnderlayEntries2D',{});
@@ -5565,12 +5591,17 @@ function loadNewUnderlayCB(~,~,selectedFile)
         [Uraw, meta] = readUnderlayFile(fullf);
         if isfield(meta,'nativeUnderlayLibrary')
             library=meta.nativeUnderlayLibrary;
+            previous=getappdata(popAtlasChoice,'AtlasUnderlayEntries2D');
+            alreadyLoaded=~isempty(previous)&&any(cellfun(@(entry)isfield(entry.meta,'useViewerAnatomy'),previous));
+            if ~alreadyLoaded
+                setappdata(popAtlasChoice,'LightSuiteOriginal',struct('image',origBgDefaultFull, ...
+                    'appearance',uState,'processed',origUnderlayProcessed));
+            end
             setappdata(popAtlasChoice,'AtlasUnderlayEntries2D',library.entries);
             setappdata(popAtlasChoice,'AtlasRegionContext2D',library.context);
             setappdata(popAtlasChoice,'AtlasUnderlayFiles',{});
             set(popAtlasChoice,'String',library.names,'Value',library.selected,'Enable','on');
             state.lastUnderlayFile=fullf;atlasUnderlayChoiceCB([],[]);
-            origBgDefaultFull=bgDefaultFull;origUnderlayProcessed=false;
             statusLine=['Loaded LightSuite native atlas: ' fullf];render();return;
         end
         if isfield(meta,'registrationBundle3D') && meta.registrationBundle3D

@@ -65,18 +65,25 @@ for stageIndex=1:2
             geometry=struct('nativeSize',double(targetSize),'xData',[1 targetSize(2)],'yData',[1 targetSize(1)]);
             m.displayProvider=fusiLightSuiteAtlasDisplay(M.brainImage,T.lightSuiteNativeMeta,'recorded',geometry);
             entries{end+1}=struct('data',M.brainImage,'meta',m,'grouping','Structure'); %#ok<AGROW>
-            names{end+1}='Recorded anatomy'; %#ok<AGROW>
+            names{end+1}='LightSuite fit anatomy'; %#ok<AGROW>
         end
     end
     if ~isempty(regionDisplay),regionMeta.displayProvider=regionDisplay;end
     entries{end+1}=struct('data',fusiRegionLabelRGB(labels,regionMeta.regionInfo),'meta',regionMeta,'grouping','Structure');
     names{end+1}='Regions';
+    selected=find(ismember(cellfun(@(entry)entry.meta.atlasMode,entries,'UniformOutput',false), ...
+        {'vascular','histology'}),1);
+    if isempty(selected),selected=numel(entries);end
+    originalMeta=rmfield(regionMeta,intersect(fieldnames(regionMeta),{'regionLabels','regionInfo','displayProvider'}));
+    originalMeta.isColor=false;originalMeta.atlasMode='recorded';originalMeta.useViewerAnatomy=true;
+    entries{end+1}=struct('data',[],'meta',originalMeta,'grouping','Structure');
+    names{end+1}='Original recording anatomy';
     ctx=regionMeta;ctx.labels=labels;ctx.info=regionMeta.regionInfo;
     ctx.provenance=struct('file',files.regions,'transformFile',regionMeta.transformFile, ...
         'space','native','grouping','Structure','arrayOrder',T.lightSuiteNativeMeta.arrayOrder, ...
         'registrationStage',files.stage,'registrationStageName',files.name);
     stages{end+1}=struct('id',files.stage,'name',files.name,'entries',{entries},'names',{names}, ...
-        'context',ctx,'selected',numel(entries),'sourceFiles',files,'nativeMeta',T.lightSuiteNativeMeta); %#ok<AGROW>
+        'context',ctx,'selected',selected,'sourceFiles',files,'nativeMeta',T.lightSuiteNativeMeta); %#ok<AGROW>
 end
 % Fit all stages and backgrounds together, keeping the view stable on scroll
 % and stage changes. The complete texture remains available for export.

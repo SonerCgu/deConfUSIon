@@ -1046,7 +1046,7 @@ function loadDataCallback(~,~,selectedFile,loadOptions)
         startPath = studio_default_load_start_path(studio);
         [file,path] = uigetfile( ...
             {'*.mat;*.nii;*.nii.gz;*.scan','fUSI / fMRI data (*.mat, *.nii, *.nii.gz, *.scan)'}, ...
-            'Select fUSI / fMRI time-series dataset', startPath);
+            'Select fUSI / fMRI time-series dataset', [startPath filesep]);
     end
 
     if isequal(file,0)
@@ -2525,6 +2525,7 @@ function frameRateCallback(~,~)
         return;
     end
 
+    preview=[];
     addLog('Measuring global intensity for frame rejection...');
     setProgramStatus(false);
     drawnow nocallbacks;
@@ -2628,6 +2629,7 @@ function frameRateCallback(~,~)
         errordlg(ME.message,'Frame-rate Failure');
     end
 
+    if isgraphics(preview),delete(preview);end
     setProgramStatus(true);
 end
 

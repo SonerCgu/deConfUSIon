@@ -21,7 +21,7 @@ t.verifyTrue(any(m(:,:,1),'all'));t.verifyFalse(any(m(:,:,2),'all'));
 end
 function testSourceTimeInterpolationAndUndefinedDvars(t)
 clock=[0 1 2 4 7 8 9 11 13 16]';y=100+2*clock;y(5)=1000;I=reshape(repmat(y',4,1),2,2,10);
-c=struct('method','Global Signal','interpMethod','linear','doTrim',false,'showProgress',false,'timeSeconds',clock,'thresholdMAD',2.5,'mask',true(2,2));
+c=struct('method','Global Signal','scrubInterpolation','Linear','doTrim',false,'showProgress',false,'timeSeconds',clock,'thresholdMAD',2.5,'mask',true(2,2));
 [out,s]=scrubbing(I,1,t.TestData.folder,'irregular',c);
 t.verifyEqual(s.badIndices,5);t.verifyEqual(out(:,:,5),single(114*ones(2)),'AbsTol',1e-5);t.verifyEqual(s.finalVolumes,10);
 for theme={'dark','white'}
