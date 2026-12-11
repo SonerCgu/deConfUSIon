@@ -1597,7 +1597,12 @@ function atlasUprightChanged(~,~)
 end
 function atlasReferenceExtentChanged(~,~)
     state.atlasFullReference=logical(get(cbAtlasFullReference,'Value'));
-    syncSCMImageGeometry();updateRegionLabels();drawnow limitrate;
+    state.renderedAtlasCache={};
+    state.underlayRevision=state.underlayRevision+1;
+    updateSCMUnderlayDisplay(state.z);updateRegionLabels();drawnow limitrate;
+end
+function yes=useAtlasTexture()
+    yes=~isempty(state.atlasDisplay3D)&&(isempty(state.lightSuiteAtlasLibrary)||state.atlasFullReference);
 end
 function spacing=currentROISpacingUm()
     spacing=spatial.spacingUm;
@@ -2499,12 +2504,12 @@ function updateRegionLabels(varargin)
     namesShown=logical(get(cbRegionLabels,'Value'));linesShown=logical(get(cbAtlasLines,'Value'));
     regionInfoForDisplay=state.regionInfo;
     if (namesShown||linesShown)&&state.isColorUnderlay&&~isempty(state.regionLabelUnderlay)
-        if ~isempty(state.atlasDisplay3D)&&isfield(state.atlasDisplay3D,'getLabels')
+        if useAtlasTexture()&&isfield(state.atlasDisplay3D,'getLabels')
             labels=state.atlasDisplay3D.getLabels(z);xData=state.atlasDisplay3D.xData;yData=state.atlasDisplay3D.yData;
         else,labels=state.regionLabelUnderlay(:,:,min(z,size(state.regionLabelUnderlay,3)));end
     elseif (namesShown||linesShown)&&~isempty(state.atlasRegionSearch)
         ctx=state.atlasRegionSearch;regionInfoForDisplay=ctx.info;
-        if isfield(ctx,'displayProvider')
+        if isfield(ctx,'displayProvider')&&(isempty(state.lightSuiteAtlasLibrary)||state.atlasFullReference)
             labels=ctx.displayProvider.getLabels(z);xData=ctx.displayProvider.xData;yData=ctx.displayProvider.yData;
         else,labels=ctx.labels(:,:,min(z,size(ctx.labels,3)));end
     end
@@ -2590,7 +2595,13 @@ end
 function atlasRegistrationStageCB(~,~)
     library=state.lightSuiteAtlasLibrary;if isempty(library),return;end
     index=get(popAtlasStage,'Value');stage=library.stages{index};
-    selected=find(cellfun(@(entry)strcmp(entry.meta.atlasMode,state.atlasUnderlayChoice),stage.entries),1);
+    previous=getappdata(popAtlasChoice,'AtlasUnderlayEntries2D');
+    wasOriginal=~isempty(previous)&&isfield(previous{get(popAtlasChoice,'Value')}.meta,'useViewerAnatomy');
+    if wasOriginal
+        selected=find(cellfun(@(entry)isfield(entry.meta,'useViewerAnatomy'),stage.entries),1);
+    else
+        selected=find(cellfun(@(entry)strcmp(entry.meta.atlasMode,state.atlasUnderlayChoice),stage.entries),1);
+    end
     if isempty(selected),selected=stage.selected;end
     setappdata(popAtlasChoice,'AtlasUnderlayEntries2D',stage.entries);
     setappdata(popAtlasChoice,'AtlasRegionContext2D',stage.context);
@@ -2620,9 +2631,16 @@ function atlasUnderlayChoiceCB(~,~)
     entries=getappdata(popAtlasChoice,'AtlasUnderlayEntries2D');
     if ~isempty(entries)
         entry=entries{get(popAtlasChoice,'Value')};
-        bg=entry.data;applyUnderlayMeta(entry.meta,bg);
-        state.atlasUnderlayChoice=entry.meta.atlasMode;
-        applyRecommendedUnderlayDisplayForModeLocal(entry.meta.atlasMode);
+        if isfield(entry.meta,'useViewerAnatomy')
+            [bg,snapshot]=resetNativeUnderlay();
+            originalMeta=snapshot.meta;originalMeta.lightSuiteNativeGrid=true;originalMeta.atlasMode='recorded';
+            if ~isfield(originalMeta,'isColor'),originalMeta.isColor=false;end
+            applyUnderlayMeta(originalMeta,bg);
+            uState=snapshot.appearance;syncUnderlayAppearanceControls();
+        else
+            bg=entry.data;applyUnderlayMeta(entry.meta,bg);
+            applyRecommendedUnderlayDisplayForModeLocal(entry.meta.atlasMode);
+        end
         state.atlasRegionSearch=getappdata(popAtlasChoice,'AtlasRegionContext2D');
         if entry.meta.isColor
             state.atlasRegionSearch.labels=entry.meta.regionLabels;state.atlasRegionSearch.info=entry.meta.regionInfo;
@@ -2752,6 +2770,13 @@ function loadNewUnderlayCB(~,~,selectedFile)
         [Uraw, meta] = readUnderlayFile(fullf);
         if isfield(meta,'nativeUnderlayLibrary')
             library=meta.nativeUnderlayLibrary;
+            if isempty(state.lightSuiteAtlasLibrary)
+                [~,snapshot]=resetNativeUnderlay();
+                if bmodeNativeView() && strcmp(state.atlasUnderlayChoice,'normal')
+                    snapshot.image=bg;snapshot.appearance=uState;
+                    setappdata(fig,'SCMInitialNativeUnderlay',snapshot);
+                end
+            end
             installNativeAtlasStages(library);
             setappdata(popAtlasChoice,'AtlasUnderlayEntries2D',library.entries);
             setappdata(popAtlasChoice,'AtlasRegionContext2D',library.context);
@@ -3593,7 +3618,7 @@ function syncSCMImageGeometry()
     % A changed CData size does not update an image object's coordinate span.
     % Both layers must share the complete current grid, including atlas edges.
     xData=[1 nX];yData=[1 nY];
-    if ~isempty(state.atlasDisplay3D)
+    if useAtlasTexture()
         xData=state.atlasDisplay3D.xData;yData=state.atlasDisplay3D.yData;
     end
     set(hBG,'XData',xData,'YData',yData);
@@ -7788,7 +7813,7 @@ function rgb=currentUnderlayDisplayRGB(z)
     for k=1:numel(state.renderedAtlasCache)
         entry=state.renderedAtlasCache{k};if isequal(entry.key,key),rgb=entry.rgb;return;end
     end
-    if isempty(state.atlasDisplay3D)
+    if ~useAtlasTexture()
         U=getBg2DForSlice(z);
         if state.isColorUnderlay&&~isempty(state.regionLabelUnderlay)&&~strcmp(state.regionScheme,'Atlas')
             U=fusiRegionLabelRGB(state.regionLabelUnderlay(:,:,min(z,size(state.regionLabelUnderlay,3))),state.regionInfo,state.regionScheme);
